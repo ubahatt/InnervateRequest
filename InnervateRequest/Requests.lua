@@ -56,7 +56,7 @@ local function RefreshIncoming()
     end
 
     titleText:SetText(("Innervate requests (%d)"):format(count))
-    local rem = ns.GetCooldown({ isPlayer = true, key = ns.Key(UnitName("player")) })
+    local rem = ns.GetCooldown({ isPlayer = true, key = ns.Key(GetUnitName("player", true)) })
     if rem == nil then
         cdText:SetText("")
     elseif rem > 0 then
@@ -106,7 +106,7 @@ function ns.AssignIncomingSlots()
         local e = list[i]
         if e then
             s.key = ns.Key(e.name)
-            s.display = Ambiguate(e.name, "short")
+            s.display = ns.Display(e.name)
             s.label:SetText(s.display)
             s.btn:SetAttribute("unit", e.unit)
         else
@@ -217,6 +217,13 @@ local function Build()
     end)
 
     ns.AssignIncomingSlots()
+end
+
+function ns.IncomingStatus()
+    local assigned, n = 0, 0
+    for _, s in ipairs(slots) do if s.key then assigned = assigned + 1 end end
+    for _ in pairs(pending) do n = n + 1 end
+    return built, assigned, n
 end
 
 function ns.TestIncoming()

@@ -110,6 +110,7 @@ local HELP = {
     "  |cffffffffsound ask|receive|innervate on|off|r",
     "  |cffffffffsound id <n>|r / |cffffffffsound file <n>|r / |cffffffffsound test|r  (alert for receiving Innervate)",
     "  |cfffffffftestreq|r  (druids: preview an incoming request)",
+    "  |cffffffffdebug|r  (prints names, roster and recent addon messages)",
     "  |cffffffffreset|r  (restore defaults)",
 }
 
@@ -166,6 +167,8 @@ local function Handler(input)
             db[key] = Bool(val)
             ns.Print(("Sound (%s): %s."):format(which, db[key] and "on" or "off"))
         end
+    elseif cmd == "debug" then
+        ns.Debug(); return
     elseif cmd == "testreq" then
         ns.TestIncoming()
     elseif cmd == "reset" then

@@ -32,6 +32,7 @@ local state = {
     learnedCD = nil,
     lastVersionPing = 0,
     versionWarned = false,
+    msgLog = {},         -- last few addon messages received (for /innreq debug)
     myAsks = {},         -- [druidKey] = time I asked them
     lastReceived = 0,
     innTarget = nil,     -- target of my in-flight Innervate cast
@@ -47,7 +48,23 @@ local ASK_VALID         = 300   -- seconds an ask stays "open" for the received-
 -- Helpers
 ------------------------------------------------------------------------
 function ns.IsSecret(v) return issecretvalue ~= nil and issecretvalue(v) end
-function ns.Key(name) return name and Ambiguate(name, "none") end
+-- Names on this client can be two words ("First Last"), and addon messages may
+-- report the same player as "First-Last". Everything is compared through one
+-- canonical form so the two always match.
+function ns.Key(name)
+    if not name or ns.IsSecret(name) then return nil end
+    name = strtrim(name)
+    name = name:gsub("%-", " ")
+    name = name:gsub("%s+", " ")
+    return name:lower()
+end
+
+function ns.Display(name)
+    if not name or ns.IsSecret(name) then return "?" end
+    name = strtrim(name)
+    name = name:gsub("%-", " ")
+    return name
+end
 
 -- Returns v, or nil when the game has marked the value as secret.
 local function Clean(v)
@@ -93,7 +110,7 @@ function ns.PlayReceivedSound()
     end
 end
 
-local function MyKey() return ns.Key(UnitName("player")) end
+local function MyKey() return ns.Key(GetUnitName("player", true)) end
 
 ------------------------------------------------------------------------
 -- Addon communication
@@ -202,19 +219,19 @@ function ns.Request(entry)
     end
     local avail = ns.Availability(entry)
     if avail then
-        ns.Print(("%s is %s."):format(Ambiguate(entry.name, "short"), avail == "dead" and "dead" or "offline"))
+        ns.Print(("%s is %s."):format(ns.Display(entry.name), avail == "dead" and "dead" or "offline"))
         return
     end
     local now = GetTime()
     if now - state.lastGlobal < WHISPER_GLOBAL then return end
     if state.lastWhisper[entry.key] and now - state.lastWhisper[entry.key] < WHISPER_PER_DRUID then
-        ns.Print(("You already asked %s a moment ago."):format(Ambiguate(entry.name, "short")))
+        ns.Print(("You already asked %s a moment ago."):format(ns.Display(entry.name)))
         return
     end
 
-    local me = UnitName("player")
+    local me = ns.Display(GetUnitName("player", true))
     local msg = (ns.db.message or ns.defaults.message)
-    msg = msg:gsub("{name}", me):gsub("{druid}", (Ambiguate(entry.name, "short")))
+    msg = msg:gsub("{name}", me):gsub("{druid}", (ns.Display(entry.name)))
     msg = msg:sub(1, 200)
 
     state.lastGlobal = now
@@ -223,7 +240,7 @@ function ns.Request(entry)
     state.myAsks[entry.key] = now
     SendChatMessage(msg, "WHISPER", nil, entry.name)
     Send("REQ:" .. entry.key .. ":" .. me)
-    ns.Print("Request sent to " .. Ambiguate(entry.name, "short") .. ".")
+    ns.Print("Request sent to " .. ns.Display(entry.name) .. ".")
     if ns.db.soundAsk then ns.PlayAlertSound() end
     if ns.Refresh then ns.Refresh() end
 end
@@ -235,7 +252,7 @@ local events = CreateFrame("Frame")
 ns.events = events
 
 -- fromKey: the druid, when known (addon message); nil when detected from the buff.
-local function OnInnervateReceived(fromKey)
+local function OnInnervateReceived(fromKey, fromName)
     local now = GetTime()
     if now - state.lastReceived < 3 then return end
     local valid = false
@@ -252,7 +269,7 @@ local function OnInnervateReceived(fromKey)
     wipe(state.myAsks)
     state.lastReceived = now
     if ns.db.soundReceived then ns.PlayReceivedSound() end
-    ns.Print("You received Innervate" .. (fromKey and (" from " .. Ambiguate(fromKey, "short")) or "") .. "!")
+    ns.Print("You received Innervate" .. (fromName and (" from " .. fromName) or "") .. "!")
 end
 
 local function OnSpellCast(unit, spellID)
@@ -285,6 +302,9 @@ end
 
 local function OnAddonMessage(prefix, msg, _, sender)
     if prefix ~= ns.PREFIX or not sender then return end
+    local log = state.msgLog
+    log[#log + 1] = { t = GetTime(), sender = tostring(sender), text = tostring(msg) }
+    if #log > 8 then table.remove(log, 1) end
     local senderKey = ns.Key(sender)
     if senderKey == MyKey() then return end
 
@@ -302,13 +322,13 @@ local function OnAddonMessage(prefix, msg, _, sender)
         end
     elseif kind == "REQ" then
         if a ~= "" and b ~= "" then
-            state.requests[a] = { by = Ambiguate(b, "short"), t = GetTime() }
+            state.requests[a] = { by = ns.Display(b), t = GetTime() }
             if a:lower() == MyKey():lower() and ns.AddIncoming then
-                ns.AddIncoming(senderKey, Ambiguate(sender, "short"))
+                ns.AddIncoming(senderKey, ns.Display(sender))
             end
         end
     elseif kind == "GIVE" then
-        if a:lower() == MyKey():lower() then OnInnervateReceived(senderKey) end
+        if a:lower() == MyKey():lower() then OnInnervateReceived(senderKey, ns.Display(sender)) end
     elseif kind == "VER" then
         if not state.versionWarned and VersionNumber(a) > VersionNumber(ns.VERSION) then
             state.versionWarned = true
@@ -379,3 +399,41 @@ events:SetScript("OnEvent", function(_, event, ...)
         OnRosterChange()
     end
 end)
+
+
+------------------------------------------------------------------------
+-- /innreq debug
+------------------------------------------------------------------------
+function ns.Debug()
+    local function P(m) print("|cff999999[debug]|r " .. m) end
+    local _, class = UnitClass("player")
+    local n1, n2 = UnitName("player")
+    P(("v%s  class=%s"):format(tostring(ns.VERSION), tostring(class)))
+    P(("GetUnitName=[%s]  UnitName=[%s][%s]  myKey=[%s]"):format(
+        tostring(Clean(GetUnitName("player", true))), tostring(n1), tostring(n2), tostring(MyKey())))
+    if ns.IncomingStatus then
+        local built, assigned, pendingCount = ns.IncomingStatus()
+        P(("request panel built=%s  slots assigned=%d  pending=%d"):format(tostring(built), assigned, pendingCount))
+    end
+    P(("sounds: ask=%s receive=%s innervate=%s"):format(
+        tostring(ns.db.soundAsk), tostring(ns.db.soundReceive), tostring(ns.db.soundReceived)))
+
+    local function show(unit)
+        if Clean(UnitExists(unit)) ~= true then return end
+        local _, c = UnitClass(unit)
+        local name = Clean(GetUnitName(unit, true))
+        P(("%s: [%s] key=[%s] class=%s"):format(unit, tostring(name), tostring(ns.Key(name)), tostring(Clean(c))))
+    end
+    if IsInRaid() then
+        for i = 1, GetNumGroupMembers() do show("raid" .. i) end
+    elseif IsInGroup() then
+        for i = 1, GetNumGroupMembers() - 1 do show("party" .. i) end
+    else
+        P("not in a group")
+    end
+
+    if #state.msgLog == 0 then P("no addon messages received yet") end
+    for _, m in ipairs(state.msgLog) do
+        P(("%ds ago from [%s]: %s"):format(math.floor(GetTime() - m.t), m.sender, m.text))
+    end
+end

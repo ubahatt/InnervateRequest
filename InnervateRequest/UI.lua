@@ -59,7 +59,7 @@ local function ShowTooltip(row)
     local info = row.info
     if not info then return end
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(Ambiguate(info.entry.name, "short"), ACCENT[1], ACCENT[2], ACCENT[3])
+    GameTooltip:AddLine(ns.Display(info.entry.name), ACCENT[1], ACCENT[2], ACCENT[3])
     GameTooltip:AddLine("Innervate", 1, 1, 1)
     GameTooltip:AddLine(info.detail or "", 0.8, 0.8, 0.8, true)
     local requested = ns.ActiveRequest(info.entry)
@@ -135,7 +135,7 @@ function ns.Refresh()
     for i, info in ipairs(infos) do
         local row = rows[i] or CreateRow(i)
         row.info = info
-        local short = Ambiguate(info.entry.name, "short")
+        local short = ns.Display(info.entry.name)
         local requested = ns.ActiveRequest(info.entry)
         if info.entry.isPlayer then short = short .. " |cff999999(you)|r" end
         row.name:SetText(requested and (short .. " |cffffa533(" .. requested .. " asked)|r") or short)
