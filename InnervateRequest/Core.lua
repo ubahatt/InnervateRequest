@@ -20,8 +20,8 @@ ns.defaults = {
     soundAsk = true,                              -- sound when I click a druid
     soundReceive = true,                          -- sound when someone asks me (druids)
     soundReceived = true,                         -- sound when I receive the Innervate I asked for
-    receivedSoundType = "kit",                    -- "kit" (PlaySound) or "file" (PlaySoundFile)
-    receivedSoundId = 8960,                       -- placeholder until the Electrical Spark ID is set
+    receivedSoundType = "kit",                    -- legacy (pre-1.4.0) received sound; migrated into sounds.received
+    receivedSoundId = 8960,
     inPoint = "CENTER", inRelPoint = "CENTER", inX = 0, inY = 80,
 }
 
@@ -97,6 +97,14 @@ end
 
 ns.Clean, ns.IsSame = Clean, IsSame
 
+-- Sound files that ship with the addon (Interface/AddOns/InnervateRequest/Sounds/).
+-- The game only notices new files after a full restart, not a /reload.
+local SOUND_DIR = "Interface\\AddOns\\" .. ADDON .. "\\Sounds\\"
+ns.ADDON_SOUNDS = {
+    { name = "Electrical Spark", path = SOUND_DIR .. "ElectricalSpark.ogg" },
+}
+ns.SPARK_SOUND = ns.ADDON_SOUNDS[1].path
+
 -- Same sound InnervateCaller uses for its alert.
 -- Each alert has its own chosen sound: ns.db.sounds[slot] = { kind = "kit"|"file", id = n }
 -- slots: "ask" (I click a druid), "receive" (someone asks me), "received" (I got my Innervate)
@@ -129,6 +137,11 @@ function ns.GetSoundList()
     }
     soundList = {}
     local seen = {}
+    -- Sound files shipped in the addon's own Sounds folder.
+    for _, d in ipairs(ns.ADDON_SOUNDS) do
+        soundList[#soundList + 1] = { name = d.name, kind = "file", id = d.path }
+        seen[d.path] = true
+    end
     for _, d in ipairs(defs) do
         local id = (SOUNDKIT and SOUNDKIT[d[2]]) or d[3]
         if id and not seen[id] then
@@ -153,7 +166,14 @@ function ns.InitSounds()
     local raid = (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959
     db.sounds.ask = db.sounds.ask or { kind = "kit", id = raid }
     db.sounds.receive = db.sounds.receive or { kind = "kit", id = raid }
-    db.sounds.received = db.sounds.received or { kind = db.receivedSoundType or "kit", id = db.receivedSoundId or 8960 }
+    if not db.sounds.received then
+        -- Keep a custom ID set with the old (pre-1.4.0) commands; otherwise use Electrical Spark.
+        if db.receivedSoundId and not (db.receivedSoundType == "kit" and db.receivedSoundId == 8960) then
+            db.sounds.received = { kind = db.receivedSoundType or "kit", id = db.receivedSoundId }
+        else
+            db.sounds.received = { kind = "file", id = ns.SPARK_SOUND }
+        end
+    end
 end
 
 local function MyKey() return ns.Key(GetUnitName("player", true)) end

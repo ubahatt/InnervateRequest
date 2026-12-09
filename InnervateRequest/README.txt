@@ -42,6 +42,15 @@ If the game marks the addon out of date, run this in game:
 and put that number on the "## Interface:" line of InnervateRequest.toc.
 
 
+Custom sound files
+------------------
+The "Electrical Spark" sound in the sound dropdowns is played from:
+  Interface/AddOns/InnervateRequest/Sounds/ElectricalSpark.ogg
+Put the .ogg file there with exactly that name, then fully restart the game
+(a /reload doesn't pick up new files). It's the default sound for "When I
+receive the Innervate I asked for".
+
+
 Commands
 --------
 /innreq or /innervaterequest
@@ -116,6 +125,11 @@ still be showing the next time you log in.
 
 Changelog
 ---------
+1.5.1
+- New: "Electrical Spark" sound, played from the addon's Sounds folder. It's
+  in every sound dropdown and is the new default for the "you received your
+  Innervate" alert.
+
 1.5.0
 - Merged the two 1.4.0 versions into one release.
 - New: each of the three alert sounds can be picked from a dropdown in the
