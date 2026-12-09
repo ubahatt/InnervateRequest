@@ -36,21 +36,29 @@ end
 
 local function ApplyCustom(editBox, data)
     if not editBox or not data then return end
-    local text = strtrim(editBox:GetText() or ""):lower()
-    local kind, num = "kit", nil
-    num = text:match("^f(%d+)$") or text:match("^file%s*(%d+)$")
-    if num then kind = "file" else num = text:match("^(%d+)$") end
-    if not num then
-        ns.Print("Enter a number (SoundKit ID), or f followed by a number (file ID).")
-        return
+    local raw = strtrim(editBox:GetText() or "")
+    local text = raw:lower()
+    if text:match("^interface[\\/]") then
+        -- A sound file path, e.g. one from another addon's folder.
+        ns.db.sounds[data.slot] = { kind = "file", id = raw }
+    else
+        local kind, num = "kit", nil
+        num = text:match("^f(%d+)$") or text:match("^file%s*(%d+)$")
+        if num then kind = "file" else num = text:match("^(%d+)$") end
+        if not num then
+            ns.Print("Enter a number (SoundKit ID), f followed by a number (file ID), or a path starting with Interface\\.")
+            return
+        end
+        ns.db.sounds[data.slot] = { kind = kind, id = tonumber(num) }
     end
-    ns.db.sounds[data.slot] = { kind = kind, id = tonumber(num) }
-    ns.PlaySlot(data.slot)
+    if ns.PlaySlot(data.slot) == false then
+        ns.Print("That sound file couldn't be played, so you heard Ready Check instead. Check the path, and restart the game if the file is new.")
+    end
     if data.onChange then data.onChange() end
 end
 
 StaticPopupDialogs["INNERVATEREQUEST_CUSTOM_SOUND"] = {
-    text = "Enter a sound ID.\nA plain number is a SoundKit ID. Put an f in front (e.g. f567478) for a file ID.",
+    text = "Enter a sound ID or file path.\nA plain number is a SoundKit ID. Put an f in front (e.g. f567478) for a file ID.\nOr paste a path such as Interface\\AddOns\\SomeAddon\\Sounds\\file.ogg",
     button1 = ACCEPT,
     button2 = CANCEL,
     hasEditBox = true,
@@ -98,7 +106,9 @@ function ns.OpenSoundMenu(anchor, slot, onChange)
             CloseMenu()
             if entry then
                 ns.db.sounds[slot] = { kind = entry.kind, id = entry.id }
-                ns.PlaySlot(slot)
+                if ns.PlaySlot(slot) == false then
+                    ns.Print(entry.name .. ": no sound file found, so you heard Ready Check. Type /innreq sound folder to see where files go.")
+                end
                 if onChange then onChange() end
             else
                 StaticPopup_Show("INNERVATEREQUEST_CUSTOM_SOUND", nil, nil, { slot = slot, onChange = onChange })
@@ -236,6 +246,9 @@ local function BuildPanel()
     local soundHeader = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     soundHeader:SetPoint("TOPLEFT", 20, y)
     soundHeader:SetText("Sounds")
+    local soundHint = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    soundHint:SetPoint("LEFT", soundHeader, "RIGHT", 10, 0)
+    soundHint:SetText("Add your own .ogg files: type /innreq sound folder")
     y = y - 22
 
     local function SoundBlock(label, enabledKey, slot)
@@ -289,6 +302,8 @@ local HELP = {
     "  |cffffffffmessage <text>|r  ({name} = you, {druid} = the druid)",
     "  |cffffffffsound ask|receive|innervate on|off|test|r",
     "  |cffffffffsound ask|receive|innervate id <n>|r / |cfffffffffile <n>|r  (custom sound ID)",
+    "  |cffffffffsound folder|r  (where to put your own .ogg files)",
+    "  |cffffffffsound name <1-5> <text>|r  (rename a Custom sound in the dropdowns)",
     "  |cffffffffpopup|r  (druids: show/hide the request popup to move it)",
     "  |cfffffffftestreq|r  (druids: preview an incoming request)",
     "  |cffffffffdebug|r  (prints names, roster and recent addon messages)",
@@ -337,6 +352,25 @@ local function Handler(input)
     elseif cmd == "message" then
         if rest == "" then ns.Print("Current message: " .. db.message) return end
         db.message = rest:sub(1, 200); ns.Print("Message set.")
+    elseif cmd == "sound" and rest:lower():match("^folder") then
+        ns.Print("Put your own .ogg sounds (Ogg Vorbis) in:")
+        print("  " .. ns.SOUND_DIR)
+        print("  Electrical Spark: ElectricalSpark.ogg")
+        for i = 1, ns.CUSTOM_SLOTS do
+            print(("  %s: Custom%d.ogg"):format(ns.CustomSoundName(i), i))
+        end
+        print("  Fully restart the game after adding files (/reload isn't enough). Then pick them in /innreq config.")
+        return
+    elseif cmd == "sound" and rest:lower():match("^name") then
+        local n, label = rest:match("^%S+%s+(%d+)%s*(.-)%s*$")
+        n = tonumber(n)
+        if not n or n < 1 or n > ns.CUSTOM_SLOTS then
+            ns.Print(("Usage: /innreq sound name <1-%d> <text>  (no text = back to \"Custom N\")"):format(ns.CUSTOM_SLOTS))
+            return
+        end
+        db.customNames[n] = (label ~= "" and label:sub(1, 40)) or nil
+        ns.ResetSoundList()
+        ns.Print(("Custom%d.ogg is now called \"%s\"."):format(n, ns.CustomSoundName(n)))
     elseif cmd == "sound" then
         local which, sub, val = rest:lower():match("^(%S+)%s*(%S*)%s*(%S*)")
         local map = {
@@ -346,7 +380,7 @@ local function Handler(input)
         }
         local m = map[which or ""]
         if not m then
-            ns.Print("Usage: /innreq sound ask|receive|innervate on|off|test|id <n>|file <n>")
+            ns.Print("Usage: /innreq sound ask|receive|innervate on|off|test|id <n>|file <n>, /innreq sound folder, or /innreq sound name <1-5> <text>")
             return
         end
         if sub == "on" or sub == "off" then

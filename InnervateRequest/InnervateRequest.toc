@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: |cffff7d0aInnervate|r Request
 ## Notes: One-click Innervate requests: lists the druids in your group with their cooldowns and whispers them when you click.
-## Version: 1.5.0
+## Version: 1.5.1
 ## SavedVariables: InnervateRequestDB
 ## IconTexture: Interface\Icons\Spell_Nature_Lightning
 
