@@ -15,7 +15,6 @@ ns.defaults = {
     hideSolo = true,
     showUnavailable = true,
     sortBy = "name",                              -- "name" | "cooldown"
-    skin = "modern",                              -- "modern" | "classic"
     message = "Innervate please! - {name}",
     soundAsk = true,                              -- sound when I click a druid
     soundReceive = true,                          -- sound when someone asks me (druids)
@@ -98,17 +97,62 @@ end
 ns.Clean, ns.IsSame = Clean, IsSame
 
 -- Same sound InnervateCaller uses for its alert.
-function ns.PlayAlertSound()
-    PlaySound((SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959, "Master")
+-- Each alert has its own chosen sound: ns.db.sounds[slot] = { kind = "kit"|"file", id = n }
+-- slots: "ask" (I click a druid), "receive" (someone asks me), "received" (I got my Innervate)
+function ns.PlaySlot(slot)
+    local s = ns.db.sounds and ns.db.sounds[slot]
+    if not s or not s.id then return end
+    if s.kind == "file" then
+        pcall(PlaySoundFile, s.id, "Master")
+    else
+        pcall(PlaySound, s.id, "Master")
+    end
 end
 
-function ns.PlayReceivedSound()
-    local db = ns.db
-    if db.receivedSoundType == "file" then
-        pcall(PlaySoundFile, db.receivedSoundId, "Master")
-    else
-        pcall(PlaySound, db.receivedSoundId, "Master")
+local soundList
+function ns.GetSoundList()
+    if soundList then return soundList end
+    local defs = {
+        { "Raid Warning",          "RAID_WARNING",                 8959 },
+        { "Ready Check",           "READY_CHECK",                  8960 },
+        { "Level Up",              "LEVELUP",                      888  },
+        { "Map Ping",              "MAP_PING",                     3175 },
+        { "Whisper",               "TELL_MESSAGE",                 3081 },
+        { "Quest Complete",        "IG_QUEST_LIST_COMPLETE" },
+        { "Alarm Clock",           "ALARM_CLOCK_WARNING_3" },
+        { "Toast Notification",    "UI_BNET_TOAST" },
+        { "Queue Pop",             "PVP_THROUGH_QUEUE" },
+        { "Boss Whisper Warning",  "UI_RAID_BOSS_WHISPER_WARNING" },
+        { "Group Invite",          "IG_PLAYER_INVITE" },
+        { "Auction Window",        "AUCTION_WINDOW_OPEN" },
+    }
+    soundList = {}
+    local seen = {}
+    for _, d in ipairs(defs) do
+        local id = (SOUNDKIT and SOUNDKIT[d[2]]) or d[3]
+        if id and not seen[id] then
+            seen[id] = true
+            soundList[#soundList + 1] = { name = d[1], kind = "kit", id = id }
+        end
     end
+    return soundList
+end
+
+function ns.SoundName(s)
+    if not s then return "None" end
+    for _, e in ipairs(ns.GetSoundList()) do
+        if e.kind == s.kind and e.id == s.id then return e.name end
+    end
+    return ("Custom (%s %s)"):format(s.kind == "file" and "file" or "kit", tostring(s.id))
+end
+
+function ns.InitSounds()
+    local db = ns.db
+    db.sounds = db.sounds or {}
+    local raid = (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959
+    db.sounds.ask = db.sounds.ask or { kind = "kit", id = raid }
+    db.sounds.receive = db.sounds.receive or { kind = "kit", id = raid }
+    db.sounds.received = db.sounds.received or { kind = db.receivedSoundType or "kit", id = db.receivedSoundId or 8960 }
 end
 
 local function MyKey() return ns.Key(GetUnitName("player", true)) end
@@ -242,7 +286,7 @@ function ns.Request(entry)
     SendChatMessage(msg, "WHISPER", nil, entry.name)
     Send("REQ:" .. entry.key .. ":" .. me)
     ns.Print("Request sent to " .. ns.Display(entry.name) .. ".")
-    if ns.db.soundAsk then ns.PlayAlertSound() end
+    if ns.db.soundAsk then ns.PlaySlot("ask") end
     if ns.Refresh then ns.Refresh() end
 end
 
@@ -269,7 +313,7 @@ local function OnInnervateReceived(fromKey, fromName)
 
     wipe(state.myAsks)
     state.lastReceived = now
-    if ns.db.soundReceived then ns.PlayReceivedSound() end
+    if ns.db.soundReceived then ns.PlaySlot("received") end
     ns.Print("You received Innervate" .. (fromName and (" from " .. fromName) or "") .. "!")
 end
 
@@ -363,6 +407,7 @@ events:SetScript("OnEvent", function(_, event, ...)
             if InnervateRequestDB[k] == nil then InnervateRequestDB[k] = v end
         end
         ns.db = InnervateRequestDB
+        ns.InitSounds()
         C_ChatInfo.RegisterAddonMessagePrefix(ns.PREFIX)
 
         if ns.InitUI then ns.InitUI() end
@@ -416,8 +461,10 @@ function ns.Debug()
         local built, assigned, pendingCount = ns.IncomingStatus()
         P(("request panel built=%s  slots assigned=%d  pending=%d"):format(tostring(built), assigned, pendingCount))
     end
-    P(("sounds: ask=%s receive=%s innervate=%s"):format(
-        tostring(ns.db.soundAsk), tostring(ns.db.soundReceive), tostring(ns.db.soundReceived)))
+    P(("sounds: ask=%s [%s]  receive=%s [%s]  innervate=%s [%s]"):format(
+        tostring(ns.db.soundAsk), ns.SoundName(ns.db.sounds.ask),
+        tostring(ns.db.soundReceive), ns.SoundName(ns.db.sounds.receive),
+        tostring(ns.db.soundReceived), ns.SoundName(ns.db.sounds.received)))
 
     local function show(unit)
         if Clean(UnitExists(unit)) ~= true then return end

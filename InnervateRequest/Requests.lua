@@ -16,11 +16,10 @@ local EXPIRE = 90
 local ACCENT = { 1, 0.49, 0.04 }
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 
-local container, cdText, titleText, preview
+local container, cdText, titleText
 local slots = {}
 local pending = {}                    -- [key] = { name, t }
 local built, needAssign = false, false
-local moving = false                  -- popup shown on demand so it can be dragged
 
 local function IsDruid()
     local _, class = UnitClass("player")
@@ -31,7 +30,7 @@ end
 -- Alert (same sound and screen message as InnervateCaller)
 ------------------------------------------------------------------------
 function ns.AlertIncoming(name)
-    if ns.db.soundReceive then ns.PlayAlertSound() end
+    if ns.db.soundReceive then ns.PlaySlot("receive") end
     local msg = name .. " asks for Innervate!"
     if RaidNotice_AddMessage and RaidWarningFrame and ChatTypeInfo then
         pcall(RaidNotice_AddMessage, RaidWarningFrame, msg, ChatTypeInfo["RAID_WARNING"])
@@ -56,12 +55,7 @@ local function RefreshIncoming()
         if show then count = count + 1 end
     end
 
-    if moving and count == 0 then
-        titleText:SetText("Innervate requests - drag to move")
-    else
-        titleText:SetText(("Innervate requests (%d)"):format(count))
-    end
-    preview:SetShown(moving and count == 0)
+    titleText:SetText(("Innervate requests (%d)"):format(count))
     local rem = ns.GetCooldown({ isPlayer = true, key = ns.Key(GetUnitName("player", true)) })
     if rem == nil then
         cdText:SetText("")
@@ -70,7 +64,7 @@ local function RefreshIncoming()
     else
         cdText:SetText("Ready"); cdText:SetTextColor(0.30, 0.90, 0.35)
     end
-    container:SetShown(count > 0 or moving)
+    container:SetShown(count > 0)
 end
 
 function ns.AddIncoming(key, name)
@@ -199,8 +193,7 @@ local function Build()
     header:EnableMouse(true)
     header:RegisterForDrag("LeftButton")
     header:SetScript("OnDragStart", function()
-        if InCombatLockdown() then return end
-        if db.locked and not moving then return end
+        if db.locked or InCombatLockdown() then return end
         container:StartMoving()
     end)
     header:SetScript("OnDragStop", function()
@@ -216,27 +209,6 @@ local function Build()
     cdText:SetPoint("RIGHT", -8, 0)
 
     for i = 1, MAX_SLOTS do CreateSlot(i) end
-
-    -- Example entries shown while moving the popup (plain frames, not clickable)
-    preview = CreateFrame("Frame", nil, container)
-    preview:SetPoint("TOPLEFT", container, "TOPLEFT", 4, -(HEADER + 4))
-    preview:SetSize(COLS * SLOT_W, SLOT_H)
-    preview:Hide()
-    for i = 1, COLS do
-        local ex = CreateFrame("Frame", nil, preview)
-        ex:SetSize(SLOT_W - 2, SLOT_H)
-        ex:SetPoint("TOPLEFT", (i - 1) * SLOT_W, 0)
-        local bg = ex:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints(); bg:SetColorTexture(0.05, 0.05, 0.07, 0.92)
-        local tint = ex:CreateTexture(nil, "BORDER")
-        tint:SetAllPoints(); tint:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.25)
-        local edge = ex:CreateTexture(nil, "ARTWORK")
-        edge:SetPoint("TOPLEFT"); edge:SetPoint("BOTTOMLEFT"); edge:SetWidth(3)
-        edge:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
-        local label = ex:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        label:SetPoint("LEFT", 8, 0)
-        label:SetText("Example " .. i)
-    end
 
     local elapsed = 0
     container:SetScript("OnUpdate", function(_, dt)
@@ -260,41 +232,6 @@ function ns.TestIncoming()
         if s.key then ns.AddIncoming(s.key, s.display) return end
     end
     ns.Print("Join a group with at least one other member to test this.")
-end
-
-------------------------------------------------------------------------
--- Showing the popup on demand so it can be moved
-------------------------------------------------------------------------
-function ns.IsMovingIncoming() return moving end
-
--- Returns true if the change was made.
-function ns.SetMovingIncoming(on)
-    if not IsDruid() then
-        ns.Print("Only druids get the request popup.")
-        return false
-    end
-    if InCombatLockdown() then
-        ns.Print("Can't show or move the request popup during combat.")
-        return false
-    end
-    Build()
-    if not built then return false end
-    moving = on and true or false
-    RefreshIncoming()
-    if moving then
-        ns.Print("Request popup shown. Drag its orange header to move it, then hide it again with /innreq popup.")
-    else
-        ns.Print("Request popup hidden. It will appear here when someone asks you.")
-    end
-    return true
-end
-
--- Puts the popup back at the saved position (used after a settings reset).
-function ns.ApplyIncomingPosition()
-    if not built or InCombatLockdown() then return end
-    local db = ns.db
-    container:ClearAllPoints()
-    container:SetPoint(db.inPoint, UIParent, db.inRelPoint, db.inX, db.inY)
 end
 
 function ns.InitIncoming()

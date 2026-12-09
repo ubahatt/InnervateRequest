@@ -1,6 +1,119 @@
 local ADDON, ns = ...
 
 local function Bool(v) return v == "on" or v == "true" or v == "1" or v == "yes" end
+local WHITE = "Interface\\Buttons\\WHITE8X8"
+
+------------------------------------------------------------------------
+-- Sound picker (a small dropdown menu that works on any client version)
+------------------------------------------------------------------------
+local menu, catcher
+local menuRows = {}
+
+local function CloseMenu()
+    if menu then menu:Hide() end
+    if catcher then catcher:Hide() end
+end
+
+local function EnsureMenu()
+    if menu then return end
+    catcher = CreateFrame("Button", nil, UIParent)
+    catcher:SetAllPoints(UIParent)
+    catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+    catcher:SetFrameLevel(1)
+    catcher:RegisterForClicks("AnyUp")
+    catcher:SetScript("OnClick", CloseMenu)
+    catcher:Hide()
+
+    menu = CreateFrame("Frame", "InnervateRequestSoundMenu", UIParent, "BackdropTemplate")
+    menu:SetFrameStrata("FULLSCREEN_DIALOG")
+    menu:SetFrameLevel(10)
+    menu:SetClampedToScreen(true)
+    menu:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    menu:SetBackdropColor(0.05, 0.05, 0.07, 0.98)
+    menu:SetBackdropBorderColor(0.4, 0.4, 0.4, 1)
+    menu:Hide()
+end
+
+local function ApplyCustom(editBox, data)
+    if not editBox or not data then return end
+    local text = strtrim(editBox:GetText() or ""):lower()
+    local kind, num = "kit", nil
+    num = text:match("^f(%d+)$") or text:match("^file%s*(%d+)$")
+    if num then kind = "file" else num = text:match("^(%d+)$") end
+    if not num then
+        ns.Print("Enter a number (SoundKit ID), or f followed by a number (file ID).")
+        return
+    end
+    ns.db.sounds[data.slot] = { kind = kind, id = tonumber(num) }
+    ns.PlaySlot(data.slot)
+    if data.onChange then data.onChange() end
+end
+
+StaticPopupDialogs["INNERVATEREQUEST_CUSTOM_SOUND"] = {
+    text = "Enter a sound ID.\nA plain number is a SoundKit ID. Put an f in front (e.g. f567478) for a file ID.",
+    button1 = ACCEPT,
+    button2 = CANCEL,
+    hasEditBox = true,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+    OnAccept = function(self, data) ApplyCustom(self.EditBox or self.editBox, data) end,
+    EditBoxOnEnterPressed = function(editBox)
+        local parent = editBox:GetParent()
+        ApplyCustom(editBox, parent.data)
+        parent:Hide()
+    end,
+}
+
+function ns.OpenSoundMenu(anchor, slot, onChange)
+    EnsureMenu()
+    if menu:IsShown() and menu.slot == slot then CloseMenu() return end
+    menu.slot = slot
+
+    local list = ns.GetSoundList()
+    local n = #list + 1                       -- plus "Custom ID..."
+    local current = ns.db.sounds[slot]
+    for i = 1, n do
+        local row = menuRows[i]
+        if not row then
+            row = CreateFrame("Button", nil, menu)
+            row:SetHeight(20)
+            row.text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            row.text:SetPoint("LEFT", 8, 0)
+            row.hl = row:CreateTexture(nil, "HIGHLIGHT")
+            row.hl:SetAllPoints()
+            row.hl:SetColorTexture(1, 1, 1, 0.12)
+            menuRows[i] = row
+        end
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -4 - (i - 1) * 20)
+        row:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
+
+        local entry = list[i]
+        row.text:SetText(entry and entry.name or "Custom ID...")
+        local isCurrent = entry and current and current.kind == entry.kind and current.id == entry.id
+        if isCurrent then row.text:SetTextColor(1, 0.49, 0.04) else row.text:SetTextColor(1, 1, 1) end
+        row:SetScript("OnClick", function()
+            CloseMenu()
+            if entry then
+                ns.db.sounds[slot] = { kind = entry.kind, id = entry.id }
+                ns.PlaySlot(slot)
+                if onChange then onChange() end
+            else
+                StaticPopup_Show("INNERVATEREQUEST_CUSTOM_SOUND", nil, nil, { slot = slot, onChange = onChange })
+            end
+        end)
+        row:Show()
+    end
+    for i = n + 1, #menuRows do menuRows[i]:Hide() end
+
+    menu:SetSize(anchor:GetWidth(), 8 + n * 20)
+    menu:ClearAllPoints()
+    menu:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
+    catcher:Show()
+    menu:Show()
+end
 
 ------------------------------------------------------------------------
 -- Settings panel
@@ -33,22 +146,6 @@ local function BuildPanel()
     Checkbox("Lock frame position", "locked", ns.ApplyFramePrefs)
     Checkbox("Hide when not in a group", "hideSolo")
     Checkbox("Show dead and offline druids", "showUnavailable")
-    Checkbox("Play a sound when I ask a druid", "soundAsk")
-    Checkbox("Play a sound when someone asks me (druids)", "soundReceive")
-    Checkbox("Play a sound when I receive the Innervate I asked for", "soundReceived")
-
-    -- Show the druid request popup so it can be moved (not saved between sessions)
-    local moveCb = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-    moveCb:SetPoint("TOPLEFT", 16, y)
-    local moveText = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    moveText:SetPoint("LEFT", moveCb, "RIGHT", 4, 0)
-    moveText:SetText("Show the request popup so I can move it (druids)")
-    moveCb:SetScript("OnClick", function(self)
-        ns.SetMovingIncoming(self:GetChecked())
-        self:SetChecked(ns.IsMovingIncoming())
-    end)
-    widgets[#widgets + 1] = function() moveCb:SetChecked(ns.IsMovingIncoming and ns.IsMovingIncoming()) end
-    y = y - 30
 
     -- Sort order
     local sortLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
@@ -64,22 +161,6 @@ local function BuildPanel()
         ns.Refresh()
     end)
     widgets[#widgets + 1] = RefreshSort
-    y = y - 40
-
-    -- Skin
-    local skinLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    skinLabel:SetPoint("TOPLEFT", 20, y - 6)
-    skinLabel:SetText("Skin")
-    local skinBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    skinBtn:SetSize(120, 24)
-    skinBtn:SetPoint("TOPLEFT", sortBtn, "BOTTOMLEFT", 0, -16)
-    local function RefreshSkin() skinBtn:SetText(ns.SKIN_NAMES[ns.db.skin] or "Modern") end
-    skinBtn:SetScript("OnClick", function()
-        ns.db.skin = (ns.db.skin == "classic") and "modern" or "classic"
-        RefreshSkin()
-        ns.ApplySkin()
-    end)
-    widgets[#widgets + 1] = RefreshSkin
     y = y - 40
 
     -- Scale
@@ -120,6 +201,46 @@ local function BuildPanel()
     box:SetScript("OnEditFocusLost", SaveMessage)
     box:SetScript("OnEscapePressed", function(self) self:SetText(ns.db.message); self:ClearFocus() end)
     widgets[#widgets + 1] = function() box:SetText(ns.db.message) end
+    y = y - 66
+
+    -- Sounds
+    local soundHeader = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    soundHeader:SetPoint("TOPLEFT", 20, y)
+    soundHeader:SetText("Sounds")
+    y = y - 22
+
+    local function SoundBlock(label, enabledKey, slot)
+        local cb = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+        cb:SetPoint("TOPLEFT", 16, y)
+        local text = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        text:SetPoint("LEFT", cb, "RIGHT", 4, 0)
+        text:SetText(label)
+
+        local drop = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+        drop:SetSize(230, 22)
+        drop:SetPoint("TOPLEFT", 44, y - 28)
+
+        local test = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+        test:SetSize(60, 22)
+        test:SetPoint("LEFT", drop, "RIGHT", 6, 0)
+        test:SetText("Test")
+
+        local function refresh()
+            cb:SetChecked(ns.db[enabledKey])
+            drop:SetText(ns.SoundName(ns.db.sounds[slot]))
+        end
+        cb:SetScript("OnClick", function(self) ns.db[enabledKey] = self:GetChecked() and true or false end)
+        drop:SetScript("OnClick", function(self) ns.OpenSoundMenu(self, slot, refresh) end)
+        test:SetScript("OnClick", function() ns.PlaySlot(slot) end)
+        widgets[#widgets + 1] = refresh
+        y = y - 58
+    end
+
+    SoundBlock("When I ask a druid", "soundAsk", "ask")
+    SoundBlock("When someone asks me (druids)", "soundReceive", "receive")
+    SoundBlock("When I receive the Innervate I asked for", "soundReceived", "received")
+
+    panel:SetScript("OnHide", CloseMenu)
 
     panel:SetScript("OnShow", function() for _, refresh in ipairs(widgets) do refresh() end end)
     return panel
@@ -134,12 +255,10 @@ local HELP = {
     "  |cfffffffflock|r / |cffffffffunlock|r",
     "  |cffffffffscale <0.5-2>|r",
     "  |cffffffffsort name|cooldown|r",
-    "  |cffffffffskin modern|classic|r",
     "  |cffffffffunavailable on|off|r  (show dead / offline druids)",
     "  |cffffffffmessage <text>|r  ({name} = you, {druid} = the druid)",
-    "  |cffffffffsound ask|receive|innervate on|off|r",
-    "  |cffffffffsound id <n>|r / |cffffffffsound file <n>|r / |cffffffffsound test|r  (alert for receiving Innervate)",
-    "  |cffffffffpopup|r  (druids: show/hide the request popup to move it)",
+    "  |cffffffffsound ask|receive|innervate on|off|test|r",
+    "  |cffffffffsound ask|receive|innervate id <n>|r / |cfffffffffile <n>|r  (custom sound ID)",
     "  |cfffffffftestreq|r  (druids: preview an incoming request)",
     "  |cffffffffdebug|r  (prints names, roster and recent addon messages)",
     "  |cffffffffreset|r  (restore defaults)",
@@ -174,13 +293,6 @@ local function Handler(input)
         rest = rest:lower()
         if rest ~= "name" and rest ~= "cooldown" then ns.Print("Usage: /innreq sort name|cooldown") return end
         db.sortBy = rest; ns.Print("Sorting by " .. rest .. ".")
-    elseif cmd == "skin" then
-        rest = rest:lower()
-        if rest ~= "modern" and rest ~= "classic" then
-            ns.Print("Usage: /innreq skin modern|classic  (current: " .. (db.skin or "modern") .. ")")
-            return
-        end
-        db.skin = rest; ns.ApplySkin(); ns.Print("Skin set to " .. ns.SKIN_NAMES[rest] .. ".")
     elseif cmd == "unavailable" then
         db.showUnavailable = Bool(rest:lower())
         ns.Print("Dead and offline druids " .. (db.showUnavailable and "shown." or "hidden."))
@@ -188,34 +300,40 @@ local function Handler(input)
         if rest == "" then ns.Print("Current message: " .. db.message) return end
         db.message = rest:sub(1, 200); ns.Print("Message set.")
     elseif cmd == "sound" then
-        local which, val = rest:lower():match("^(%S+)%s*(%S*)")
-        if which == "id" or which == "file" then
+        local which, sub, val = rest:lower():match("^(%S+)%s*(%S*)%s*(%S*)")
+        local map = {
+            ask = { "soundAsk", "ask" },
+            receive = { "soundReceive", "receive" },
+            innervate = { "soundReceived", "received" },
+        }
+        local m = map[which or ""]
+        if not m then
+            ns.Print("Usage: /innreq sound ask|receive|innervate on|off|test|id <n>|file <n>")
+            return
+        end
+        if sub == "on" or sub == "off" then
+            db[m[1]] = (sub == "on")
+            ns.Print(("Sound (%s): %s."):format(which, sub))
+        elseif sub == "test" then
+            ns.PlaySlot(m[2])
+        elseif sub == "id" or sub == "file" then
             local n = tonumber(val)
-            if not n then ns.Print("Usage: /innreq sound " .. which .. " <number>") return end
-            db.receivedSoundType = (which == "file") and "file" or "kit"
-            db.receivedSoundId = n
-            ns.PlayReceivedSound()
-            ns.Print(("Received-Innervate sound set to %s %d."):format(which, n))
-        elseif which == "test" then
-            ns.PlayReceivedSound()
+            if not n then ns.Print("Usage: /innreq sound " .. which .. " " .. sub .. " <number>") return end
+            db.sounds[m[2]] = { kind = (sub == "file") and "file" or "kit", id = n }
+            ns.PlaySlot(m[2])
+            ns.Print(("Sound (%s) set to %s %d."):format(which, sub, n))
         else
-            local key = (which == "ask" and "soundAsk") or (which == "receive" and "soundReceive")
-                or (which == "innervate" and "soundReceived")
-            if not key or val == "" then ns.Print("Usage: /innreq sound ask|receive|innervate on|off") return end
-            db[key] = Bool(val)
-            ns.Print(("Sound (%s): %s."):format(which, db[key] and "on" or "off"))
+            ns.Print("Usage: /innreq sound " .. which .. " on|off|test|id <n>|file <n>")
         end
     elseif cmd == "debug" then
         ns.Debug(); return
-    elseif cmd == "popup" or cmd == "move" then
-        ns.SetMovingIncoming(not ns.IsMovingIncoming())
     elseif cmd == "testreq" then
         ns.TestIncoming()
     elseif cmd == "reset" then
         for k, v in pairs(ns.defaults) do db[k] = v end
-        ns.ApplyFramePrefs()
-        if ns.ApplyIncomingPosition then ns.ApplyIncomingPosition() end
-        ns.Print("Settings reset.")
+        db.sounds = nil
+        ns.InitSounds()
+        ns.ApplyFramePrefs(); ns.Print("Settings reset.")
     else
         for _, line in ipairs(HELP) do print(line) end
         return
