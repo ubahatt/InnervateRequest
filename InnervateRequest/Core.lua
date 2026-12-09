@@ -97,33 +97,55 @@ end
 
 ns.Clean, ns.IsSame = Clean, IsSame
 
--- Sound files that ship with the addon (Interface/AddOns/InnervateRequest/Sounds/).
+-- Custom sounds: .ogg files the player drops into this addon's Sounds folder.
+-- Addons can't list a folder's contents, so each file has a fixed name the addon looks for.
 -- The game only notices new files after a full restart, not a /reload.
 local SOUND_DIR = "Interface\\AddOns\\" .. ADDON .. "\\Sounds\\"
+ns.SOUND_DIR = SOUND_DIR
+ns.CUSTOM_SLOTS = 5
 ns.ADDON_SOUNDS = {
     { name = "Electrical Spark", path = SOUND_DIR .. "ElectricalSpark.ogg" },
 }
-ns.SPARK_SOUND = ns.ADDON_SOUNDS[1].path
+for i = 1, ns.CUSTOM_SLOTS do
+    ns.ADDON_SOUNDS[#ns.ADDON_SOUNDS + 1] = { slot = i, path = SOUND_DIR .. "Custom" .. i .. ".ogg" }
+end
+
+local READY_CHECK = 8960
 
 -- Same sound InnervateCaller uses for its alert.
--- Each alert has its own chosen sound: ns.db.sounds[slot] = { kind = "kit"|"file", id = n }
+-- Each alert has its own chosen sound: ns.db.sounds[slot] = { kind = "kit"|"file", id = n or path }
 -- slots: "ask" (I click a druid), "receive" (someone asks me), "received" (I got my Innervate)
-function ns.PlaySlot(slot)
-    local s = ns.db.sounds and ns.db.sounds[slot]
+-- A sound file that's missing (or not loaded yet) falls back to Ready Check, so an alert is never silent.
+function ns.PlaySoundSpec(s)
     if not s or not s.id then return end
     if s.kind == "file" then
-        pcall(PlaySoundFile, s.id, "Master")
-    else
-        pcall(PlaySound, s.id, "Master")
+        local ok, willPlay = pcall(PlaySoundFile, s.id, "Master")
+        if ok and willPlay then return true end
+        pcall(PlaySound, (SOUNDKIT and SOUNDKIT.READY_CHECK) or READY_CHECK, "Master")
+        return false
     end
+    pcall(PlaySound, s.id, "Master")
+    return true
+end
+
+function ns.PlaySlot(slot)
+    return ns.PlaySoundSpec(ns.db.sounds and ns.db.sounds[slot])
 end
 
 local soundList
+function ns.ResetSoundList() soundList = nil end
+
+function ns.CustomSoundName(i)
+    local n = ns.db and ns.db.customNames and ns.db.customNames[i]
+    if n and n ~= "" then return n end
+    return "Custom " .. i
+end
+
 function ns.GetSoundList()
     if soundList then return soundList end
     local defs = {
         { "Raid Warning",          "RAID_WARNING",                 8959 },
-        { "Ready Check",           "READY_CHECK",                  8960 },
+        { "Ready Check",           "READY_CHECK",                  READY_CHECK },
         { "Level Up",              "LEVELUP",                      888  },
         { "Map Ping",              "MAP_PING",                     3175 },
         { "Whisper",               "TELL_MESSAGE",                 3081 },
@@ -137,11 +159,6 @@ function ns.GetSoundList()
     }
     soundList = {}
     local seen = {}
-    -- Sound files shipped in the addon's own Sounds folder.
-    for _, d in ipairs(ns.ADDON_SOUNDS) do
-        soundList[#soundList + 1] = { name = d.name, kind = "file", id = d.path }
-        seen[d.path] = true
-    end
     for _, d in ipairs(defs) do
         local id = (SOUNDKIT and SOUNDKIT[d[2]]) or d[3]
         if id and not seen[id] then
@@ -149,13 +166,25 @@ function ns.GetSoundList()
             soundList[#soundList + 1] = { name = d[1], kind = "kit", id = id }
         end
     end
+    -- Files from the Sounds folder, listed after the game sounds.
+    for _, d in ipairs(ns.ADDON_SOUNDS) do
+        local name = d.slot and ns.CustomSoundName(d.slot) or d.name
+        soundList[#soundList + 1] = { name = name, kind = "file", id = d.path, custom = d.slot ~= nil }
+    end
     return soundList
+end
+
+local function SamePath(a, b)
+    return type(a) == "string" and type(b) == "string" and a:lower():gsub("/", "\\") == b:lower():gsub("/", "\\")
 end
 
 function ns.SoundName(s)
     if not s then return "None" end
     for _, e in ipairs(ns.GetSoundList()) do
-        if e.kind == s.kind and e.id == s.id then return e.name end
+        if e.kind == s.kind and (e.id == s.id or SamePath(e.id, s.id)) then return e.name end
+    end
+    if type(s.id) == "string" then
+        return "File: " .. (s.id:match("([^\\/]+)$") or s.id)
     end
     return ("Custom (%s %s)"):format(s.kind == "file" and "file" or "kit", tostring(s.id))
 end
@@ -167,13 +196,10 @@ function ns.InitSounds()
     db.sounds.ask = db.sounds.ask or { kind = "kit", id = raid }
     db.sounds.receive = db.sounds.receive or { kind = "kit", id = raid }
     if not db.sounds.received then
-        -- Keep a custom ID set with the old (pre-1.4.0) commands; otherwise use Electrical Spark.
-        if db.receivedSoundId and not (db.receivedSoundType == "kit" and db.receivedSoundId == 8960) then
-            db.sounds.received = { kind = db.receivedSoundType or "kit", id = db.receivedSoundId }
-        else
-            db.sounds.received = { kind = "file", id = ns.SPARK_SOUND }
-        end
+        -- Keep a custom ID set with the old (pre-1.4.0) commands; otherwise Ready Check.
+        db.sounds.received = { kind = db.receivedSoundType or "kit", id = db.receivedSoundId or READY_CHECK }
     end
+    db.customNames = db.customNames or {}
 end
 
 local function MyKey() return ns.Key(GetUnitName("player", true)) end

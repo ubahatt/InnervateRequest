@@ -42,13 +42,18 @@ If the game marks the addon out of date, run this in game:
 and put that number on the "## Interface:" line of InnervateRequest.toc.
 
 
-Custom sound files
-------------------
-The "Electrical Spark" sound in the sound dropdowns is played from:
-  Interface/AddOns/InnervateRequest/Sounds/ElectricalSpark.ogg
-Put the .ogg file there with exactly that name, then fully restart the game
-(a /reload doesn't pick up new files). It's the default sound for "When I
-receive the Innervate I asked for".
+Your own sounds
+---------------
+The addon's Sounds folder (Interface/AddOns/InnervateRequest/Sounds/) holds
+your own .ogg files. Addons can't list a folder, so the files need these
+names: ElectricalSpark.ogg and Custom1.ogg to Custom5.ogg. Fully restart the
+game after adding one (a /reload isn't enough), then pick it in any Sounds
+dropdown. Sounds/README.txt has the details.
+- /innreq sound folder prints the folder and file names in game.
+- /innreq sound name 1 Air Horn renames "Custom 1" in the dropdowns.
+- "Custom ID..." in a dropdown also takes a file path, so you can use a sound
+  from another addon's folder without copying it.
+- A missing file plays Ready Check instead of nothing.
 
 
 Commands
@@ -71,6 +76,8 @@ Commands
   /innreq sound <alert> test      Play an alert's sound
   /innreq sound <alert> id <n>    Use game sound kit <n> for that alert
   /innreq sound <alert> file <n>  Use sound file ID <n> for that alert
+  /innreq sound folder            Show where your own .ogg files go
+  /innreq sound name <1-5> <text> Rename a Custom sound in the dropdowns
                                <alert> is one of:
                                  ask       you ask a druid
                                  receive   someone asks you (druids)
@@ -126,9 +133,13 @@ still be showing the next time you log in.
 Changelog
 ---------
 1.5.1
-- New: "Electrical Spark" sound, played from the addon's Sounds folder. It's
-  in every sound dropdown and is the new default for the "you received your
-  Innervate" alert.
+- New: your own sounds. Drop .ogg files into the addon's Sounds folder as
+  ElectricalSpark.ogg or Custom1.ogg to Custom5.ogg, and they appear in every
+  sound dropdown. /innreq sound folder shows where; /innreq sound name renames
+  a Custom slot.
+- "Custom ID..." now also accepts a sound file path (for example, a sound in
+  another addon's folder).
+- A sound file that's missing or can't play falls back to Ready Check.
 
 1.5.0
 - Merged the two 1.4.0 versions into one release.
