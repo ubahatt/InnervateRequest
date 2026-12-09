@@ -37,6 +37,19 @@ local function BuildPanel()
     Checkbox("Play a sound when someone asks me (druids)", "soundReceive")
     Checkbox("Play a sound when I receive the Innervate I asked for", "soundReceived")
 
+    -- Show the druid request popup so it can be moved (not saved between sessions)
+    local moveCb = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+    moveCb:SetPoint("TOPLEFT", 16, y)
+    local moveText = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    moveText:SetPoint("LEFT", moveCb, "RIGHT", 4, 0)
+    moveText:SetText("Show the request popup so I can move it (druids)")
+    moveCb:SetScript("OnClick", function(self)
+        ns.SetMovingIncoming(self:GetChecked())
+        self:SetChecked(ns.IsMovingIncoming())
+    end)
+    widgets[#widgets + 1] = function() moveCb:SetChecked(ns.IsMovingIncoming and ns.IsMovingIncoming()) end
+    y = y - 30
+
     -- Sort order
     local sortLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     sortLabel:SetPoint("TOPLEFT", 20, y - 6)
@@ -51,6 +64,22 @@ local function BuildPanel()
         ns.Refresh()
     end)
     widgets[#widgets + 1] = RefreshSort
+    y = y - 40
+
+    -- Skin
+    local skinLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    skinLabel:SetPoint("TOPLEFT", 20, y - 6)
+    skinLabel:SetText("Skin")
+    local skinBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    skinBtn:SetSize(120, 24)
+    skinBtn:SetPoint("TOPLEFT", sortBtn, "BOTTOMLEFT", 0, -16)
+    local function RefreshSkin() skinBtn:SetText(ns.SKIN_NAMES[ns.db.skin] or "Modern") end
+    skinBtn:SetScript("OnClick", function()
+        ns.db.skin = (ns.db.skin == "classic") and "modern" or "classic"
+        RefreshSkin()
+        ns.ApplySkin()
+    end)
+    widgets[#widgets + 1] = RefreshSkin
     y = y - 40
 
     -- Scale
@@ -105,10 +134,12 @@ local HELP = {
     "  |cfffffffflock|r / |cffffffffunlock|r",
     "  |cffffffffscale <0.5-2>|r",
     "  |cffffffffsort name|cooldown|r",
+    "  |cffffffffskin modern|classic|r",
     "  |cffffffffunavailable on|off|r  (show dead / offline druids)",
     "  |cffffffffmessage <text>|r  ({name} = you, {druid} = the druid)",
     "  |cffffffffsound ask|receive|innervate on|off|r",
     "  |cffffffffsound id <n>|r / |cffffffffsound file <n>|r / |cffffffffsound test|r  (alert for receiving Innervate)",
+    "  |cffffffffpopup|r  (druids: show/hide the request popup to move it)",
     "  |cfffffffftestreq|r  (druids: preview an incoming request)",
     "  |cffffffffdebug|r  (prints names, roster and recent addon messages)",
     "  |cffffffffreset|r  (restore defaults)",
@@ -143,6 +174,13 @@ local function Handler(input)
         rest = rest:lower()
         if rest ~= "name" and rest ~= "cooldown" then ns.Print("Usage: /innreq sort name|cooldown") return end
         db.sortBy = rest; ns.Print("Sorting by " .. rest .. ".")
+    elseif cmd == "skin" then
+        rest = rest:lower()
+        if rest ~= "modern" and rest ~= "classic" then
+            ns.Print("Usage: /innreq skin modern|classic  (current: " .. (db.skin or "modern") .. ")")
+            return
+        end
+        db.skin = rest; ns.ApplySkin(); ns.Print("Skin set to " .. ns.SKIN_NAMES[rest] .. ".")
     elseif cmd == "unavailable" then
         db.showUnavailable = Bool(rest:lower())
         ns.Print("Dead and offline druids " .. (db.showUnavailable and "shown." or "hidden."))
@@ -169,11 +207,15 @@ local function Handler(input)
         end
     elseif cmd == "debug" then
         ns.Debug(); return
+    elseif cmd == "popup" or cmd == "move" then
+        ns.SetMovingIncoming(not ns.IsMovingIncoming())
     elseif cmd == "testreq" then
         ns.TestIncoming()
     elseif cmd == "reset" then
         for k, v in pairs(ns.defaults) do db[k] = v end
-        ns.ApplyFramePrefs(); ns.Print("Settings reset.")
+        ns.ApplyFramePrefs()
+        if ns.ApplyIncomingPosition then ns.ApplyIncomingPosition() end
+        ns.Print("Settings reset.")
     else
         for _, line in ipairs(HELP) do print(line) end
         return

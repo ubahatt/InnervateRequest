@@ -8,10 +8,27 @@ local COLORS = {
     muted   = { 0.50, 0.50, 0.50 },
 }
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local WIDTH, HEADER, ROW_H, GAP = 220, 22, 26, 2
+
+------------------------------------------------------------------------
+-- Skins
+--   modern:  flat dark panel with the druid-orange header (the original look)
+--   classic: tooltip-style window, Blizzard status bars and an "Ask" button
+--            on each row (the InnervateCaller look)
+------------------------------------------------------------------------
+local SKINS = {
+    modern  = { width = 220, header = 22, rowH = 26, gap = 2, top = 28, pad = 10 },
+    classic = { width = 250, header = 22, rowH = 22, gap = 0, top = 22, pad = 6 },
+}
+ns.SKIN_NAMES = { modern = "Modern", classic = "Classic" }
+
+local function Skin()
+    local s = ns.db and ns.db.skin
+    return SKINS[s] and s or "modern"
+end
 
 local frame
 local rows = {}
+local currentSkin
 
 ------------------------------------------------------------------------
 -- Row description
@@ -30,6 +47,7 @@ local function Describe(entry)
     info.source = source
     if rem == nil then
         info.order, info.text, info.color, info.fill = 1, "Ready?", COLORS.unknown, 0
+        info.unknown = true
         info.detail = "Cooldown not yet seen. Assumed ready."
     elseif rem > 0 then
         info.order, info.rem = 2, rem
@@ -64,28 +82,62 @@ local function ShowTooltip(row)
     GameTooltip:AddLine(info.detail or "", 0.8, 0.8, 0.8, true)
     local requested = ns.ActiveRequest(info.entry)
     if requested then GameTooltip:AddLine("Recently requested by " .. requested, 1, 0.65, 0.2) end
-    if not info.unavailable then
+    if not info.unavailable and not info.entry.isPlayer then
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("Click to whisper a request", 0.5, 0.8, 1)
     end
     GameTooltip:Show()
 end
 
-local function CreateRow(i)
-    local row = CreateFrame("Button", nil, frame)
-    row:SetHeight(ROW_H)
-    row:SetPoint("TOPLEFT", frame, "TOPLEFT", 6, -(HEADER + 6) - (i - 1) * (ROW_H + GAP))
+-- Lays out one row for the given skin. Only touches our own (non-secure) frames.
+local function StyleRow(row, skin)
+    local s = SKINS[skin]
+    local i = row.index
+    row:ClearAllPoints()
+    row:SetHeight(s.rowH)
+    row:SetPoint("TOPLEFT", frame, "TOPLEFT", 6, -s.top - (i - 1) * (s.rowH + s.gap))
     row:SetPoint("RIGHT", frame, "RIGHT", -6, 0)
 
+    row.bar:ClearAllPoints()
+    row.bg:ClearAllPoints()
+    row.name:ClearAllPoints()
+    row.status:ClearAllPoints()
+
+    if skin == "classic" then
+        row.bar:SetPoint("TOPLEFT", 0, -2)
+        row.bar:SetPoint("BOTTOMRIGHT", -52, 2)
+        row.bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+        row.bg:SetAllPoints(row.bar)
+        row.bg:SetColorTexture(0.15, 0.15, 0.15, 0.8)
+        row.accent:Hide()
+        row.name:SetFontObject("GameFontHighlightSmall")
+        row.status:SetFontObject("GameFontHighlightSmall")
+        row.name:SetPoint("LEFT", row.bar, "LEFT", 4, 0)
+        row.status:SetPoint("RIGHT", row.bar, "RIGHT", -4, 0)
+        row.ask:Show()
+    else
+        row.bar:SetAllPoints(row)
+        row.bar:SetStatusBarTexture(WHITE)
+        row.bg:SetAllPoints(row)
+        row.bg:SetColorTexture(1, 1, 1, 0.06)
+        row.accent:Show()
+        row.name:SetFontObject("GameFontHighlight")
+        row.status:SetFontObject("GameFontHighlight")
+        row.name:SetPoint("LEFT", row.bar, "LEFT", 10, 0)
+        row.status:SetPoint("RIGHT", row.bar, "RIGHT", -8, 0)
+        row.ask:Hide()
+    end
+    row.name:SetPoint("RIGHT", row.status, "LEFT", -6, 0)
+end
+
+local function CreateRow(i)
+    local row = CreateFrame("Button", nil, frame)
+    row.index = i
+
     row.bg = row:CreateTexture(nil, "BACKGROUND")
-    row.bg:SetAllPoints()
-    row.bg:SetColorTexture(1, 1, 1, 0.06)
 
     row.bar = CreateFrame("StatusBar", nil, row)
-    row.bar:SetAllPoints()
-    row.bar:SetStatusBarTexture(WHITE)
     row.bar:SetMinMaxValues(0, 1)
-    row.bar:SetStatusBarColor(0.8, 0.15, 0.15, 0.30)
 
     row.accent = row.bar:CreateTexture(nil, "OVERLAY")
     row.accent:SetPoint("TOPLEFT"); row.accent:SetPoint("BOTTOMLEFT")
@@ -93,17 +145,24 @@ local function CreateRow(i)
     row.accent:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
 
     row.name = row.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    row.name:SetPoint("LEFT", 10, 0)
     row.name:SetJustifyH("LEFT")
-
     row.status = row.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    row.status:SetPoint("RIGHT", -8, 0)
     row.status:SetJustifyH("RIGHT")
-    row.name:SetPoint("RIGHT", row.status, "LEFT", -6, 0)
 
     row.hl = row:CreateTexture(nil, "HIGHLIGHT")
     row.hl:SetAllPoints()
     row.hl:SetColorTexture(1, 1, 1, 0.10)
+
+    -- "Ask" button (classic skin only)
+    row.ask = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+    row.ask:SetSize(48, 20)
+    row.ask:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+    row.ask:SetText("Ask")
+    row.ask:SetScript("OnClick", function()
+        if row.info then ns.Request(row.info.entry) end
+    end)
+    row.ask:SetScript("OnEnter", function() ShowTooltip(row) end)
+    row.ask:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     row:SetScript("OnClick", function(self)
         if self.info then ns.Request(self.info.entry) end
@@ -111,8 +170,52 @@ local function CreateRow(i)
     row:SetScript("OnEnter", ShowTooltip)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+    StyleRow(row, currentSkin)
     rows[i] = row
     return row
+end
+
+------------------------------------------------------------------------
+-- Filling a row
+------------------------------------------------------------------------
+local function NameText(info, skin)
+    local short = ns.Display(info.entry.name)
+    if skin == "classic" and RAID_CLASS_COLORS and RAID_CLASS_COLORS.DRUID then
+        short = RAID_CLASS_COLORS.DRUID:WrapTextInColorCode(short)
+    end
+    if info.entry.isPlayer then short = short .. " |cff999999(you)|r" end
+    local requested = ns.ActiveRequest(info.entry)
+    if requested then short = short .. " |cffffa533(" .. requested .. " asked)|r" end
+    return short
+end
+
+local function FillModern(row, info)
+    row.status:SetText(info.text)
+    row.status:SetTextColor(unpack(info.color))
+    row.bar:SetStatusBarColor(0.8, 0.15, 0.15, 0.30)
+    row.bar:SetValue(info.fill)
+end
+
+local function FillClassic(row, info)
+    row.status:SetTextColor(1, 1, 1)
+    if info.unavailable then
+        row.bar:SetValue(1)
+        row.bar:SetStatusBarColor(0.35, 0.35, 0.35)
+        row.status:SetText("|cffaaaaaa" .. info.text:upper() .. "|r")
+    elseif info.order == 2 then
+        row.bar:SetValue(1 - info.fill)                -- fills up as the cooldown runs out
+        row.bar:SetStatusBarColor(0.8, 0.2, 0.2)
+        row.status:SetText((info.source == "observed" and "~" or "") .. ns.FormatTime(info.rem))
+    elseif info.unknown then
+        row.bar:SetValue(1)
+        row.bar:SetStatusBarColor(0.35, 0.35, 0.35)
+        row.status:SetText("|cffaaaaaaREADY?|r")
+    else
+        row.bar:SetValue(1)
+        row.bar:SetStatusBarColor(0.2, 0.75, 0.2)
+        row.status:SetText("|cff00ff00READY|r")
+    end
+    row.ask:SetEnabled(not info.entry.isPlayer and not info.unavailable)
 end
 
 ------------------------------------------------------------------------
@@ -121,6 +224,8 @@ end
 function ns.Refresh()
     if not frame then return end
     local db = ns.db
+    local skin = currentSkin
+    local s = SKINS[skin]
 
     local infos = {}
     for _, entry in ipairs(ns.GetDruids()) do
@@ -135,25 +240,54 @@ function ns.Refresh()
     for i, info in ipairs(infos) do
         local row = rows[i] or CreateRow(i)
         row.info = info
-        local short = ns.Display(info.entry.name)
-        local requested = ns.ActiveRequest(info.entry)
-        if info.entry.isPlayer then short = short .. " |cff999999(you)|r" end
-        row.name:SetText(requested and (short .. " |cffffa533(" .. requested .. " asked)|r") or short)
-        row.status:SetText(info.text)
-        row.status:SetTextColor(unpack(info.color))
-        row.bar:SetValue(info.fill)
+        row.name:SetText(NameText(info, skin))
+        if skin == "classic" then FillClassic(row, info) else FillModern(row, info) end
         row:SetAlpha((info.unavailable or not ns.InRange(info.entry)) and 0.5 or 1)
         row:Show()
     end
     for i = #infos + 1, #rows do rows[i].info = nil; rows[i]:Hide() end
 
-    frame:SetHeight(HEADER + 10 + #infos * (ROW_H + GAP))
+    frame:SetHeight(s.top + s.pad + #infos * (s.rowH + s.gap))
     frame:Show()
 end
 
 ------------------------------------------------------------------------
 -- Frame
 ------------------------------------------------------------------------
+function ns.ApplySkin()
+    if not frame then return end
+    local skin = Skin()
+    currentSkin = skin
+    local parts = frame.parts
+
+    frame:SetWidth(SKINS[skin].width)
+    if skin == "classic" then
+        frame:SetBackdrop({
+            bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            edgeSize = 12,
+            insets = { left = 3, right = 3, top = 3, bottom = 3 },
+        })
+        frame:SetBackdropColor(0, 0, 0, 0.75)
+        frame:SetBackdropBorderColor(1, 1, 1, 1)
+        for _, p in ipairs(parts.modern) do p:Hide() end
+        parts.classicTitle:Show()
+        frame.lock:ClearAllPoints()
+        frame.lock:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -8, -8)
+    else
+        frame:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+        frame:SetBackdropColor(0.04, 0.04, 0.06, 0.92)
+        frame:SetBackdropBorderColor(0, 0, 0, 1)
+        for _, p in ipairs(parts.modern) do p:Show() end
+        parts.classicTitle:Hide()
+        frame.lock:ClearAllPoints()
+        frame.lock:SetPoint("RIGHT", parts.header, "RIGHT", -8, 0)
+    end
+
+    for _, row in ipairs(rows) do StyleRow(row, skin) end
+    ns.Refresh()
+end
+
 function ns.ApplyFramePrefs()
     if not frame then return end
     local db = ns.db
@@ -161,23 +295,22 @@ function ns.ApplyFramePrefs()
     frame:ClearAllPoints()
     frame:SetPoint(db.point, UIParent, db.relPoint, db.x, db.y)
     if frame.lock then frame.lock:SetShown(db.locked) end
+    if Skin() ~= currentSkin then ns.ApplySkin() end
 end
 
 function ns.InitUI()
     frame = CreateFrame("Frame", "InnervateRequestFrame", UIParent, "BackdropTemplate")
-    frame:SetSize(WIDTH, HEADER + 10)
+    frame:SetSize(SKINS.modern.width, SKINS.modern.top + SKINS.modern.pad)
     frame:SetFrameStrata("MEDIUM")
     frame:SetClampedToScreen(true)
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
-    frame:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    frame:SetBackdropColor(0.04, 0.04, 0.06, 0.92)
-    frame:SetBackdropBorderColor(0, 0, 0, 1)
 
+    -- Modern skin parts
     local header = frame:CreateTexture(nil, "ARTWORK")
     header:SetPoint("TOPLEFT", 1, -1); header:SetPoint("TOPRIGHT", -1, -1)
-    header:SetHeight(HEADER)
+    header:SetHeight(SKINS.modern.header)
     header:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 0.18)
 
     local line = frame:CreateTexture(nil, "ARTWORK")
@@ -194,8 +327,14 @@ function ns.InitUI()
     sub:SetPoint("LEFT", title, "RIGHT", 6, 0)
     sub:SetText("click a druid to request")
 
+    -- Classic skin parts
+    local classicTitle = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    classicTitle:SetPoint("TOPLEFT", 8, -7)
+    classicTitle:SetText((C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(ns.SPELL_ID)) or "Innervate")
+
+    frame.parts = { modern = { header, line, title, sub }, header = header, classicTitle = classicTitle }
+
     frame.lock = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    frame.lock:SetPoint("RIGHT", header, "RIGHT", -8, 0)
     frame.lock:SetText("locked")
 
     frame:SetScript("OnDragStart", function(self)
@@ -213,6 +352,7 @@ function ns.InitUI()
         if elapsed >= 0.25 then elapsed = 0; ns.Refresh() end
     end)
 
+    ns.ApplySkin()
     ns.ApplyFramePrefs()
     frame:Hide()
 end
