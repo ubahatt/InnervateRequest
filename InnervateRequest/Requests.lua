@@ -12,7 +12,8 @@ local ADDON, ns = ...
 --   * out of combat, each group member's slot is pointed at their unit, and only
 --     slots with a request are shown;
 --   * when combat starts (the last moment changes are allowed), the popup opens
---     with every group member's slot, dimmed ("combat list", on by default);
+--     with a dimmed slot for each group member known to run this addon
+--     ("combat list", on by default);
 --   * during combat, a request only changes how a slot looks (lit up), which is
 --     allowed;
 --   * when combat ends, the popup goes back to showing requests only.
@@ -28,6 +29,7 @@ local pending = {}                    -- [key] = { name, t }
 local built, needAssign = false, false
 local moving = false                  -- popup shown on demand so it can be dragged
 local inCombat = false                -- between PLAYER_REGEN_DISABLED and _ENABLED
+local PlaceSlot                       -- defined below
 
 local function IsDruid()
     local _, class = UnitClass("player")
@@ -49,6 +51,16 @@ end
 ------------------------------------------------------------------------
 -- Show / hide (safe in combat)
 ------------------------------------------------------------------------
+-- Put a slot at grid position p (1 = top left). Only allowed out of combat.
+PlaceSlot = function(holder, p)
+    if holder.place == p then return end
+    holder.place = p
+    holder:ClearAllPoints()
+    holder:SetPoint("TOPLEFT", container, "TOPLEFT",
+        4 + ((p - 1) % COLS) * SLOT_W,
+        -(HEADER + 4) - math.floor((p - 1) / COLS) * (SLOT_H + 2))
+end
+
 -- Lit = someone asked; dim = shown only because of the combat list.
 local function SetSlotLook(s, lit)
     if s.lit == lit then return end
@@ -72,12 +84,18 @@ local function RefreshIncoming()
     -- During combat the game blocks showing or hiding these frames, so only looks change.
     local locked = InCombatLockdown()
     local combatList = CombatList()
-    local count, assigned = 0, 0
+    local count, assigned, shown = 0, 0, 0
     for _, s in ipairs(slots) do
         local lit = s.key ~= nil and pending[s.key] ~= nil
         if lit then count = count + 1 end
-        if s.key then assigned = assigned + 1 end
-        if not locked then s.holder:SetShown(lit or (combatList and s.key ~= nil)) end
+        local listed = combatList and ns.IsAddonUser(s.key)
+        if listed then assigned = assigned + 1 end
+        if not locked then
+            -- Pack the visible slots together so there are no gaps.
+            local show = lit or listed
+            if show then shown = shown + 1; PlaceSlot(s.holder, shown) end
+            s.holder:SetShown(show)
+        end
         SetSlotLook(s, lit)
     end
 
@@ -110,8 +128,14 @@ function ns.AddIncoming(key, name)
     pending[key] = { name = name, t = GetTime() }
     if isNew then ns.AlertIncoming(name) end
     RefreshIncoming()
-    if isNew and InCombatLockdown() and not container:IsShown() then
-        ns.Print("The request list can't open during combat. It will appear when the fight ends.")
+    if isNew and InCombatLockdown() then
+        local visible = false
+        for _, sl in ipairs(slots) do
+            if sl.key == key then visible = container:IsShown() and sl.holder:IsShown() end
+        end
+        if not visible then
+            ns.Print(name .. "'s request can't be added to the list during combat. It will appear when the fight ends.")
+        end
     end
 end
 
@@ -162,9 +186,8 @@ end
 local function CreateSlot(i)
     local holder = CreateFrame("Frame", nil, container)
     holder:SetSize(SLOT_W - 2, SLOT_H)
-    holder:SetPoint("TOPLEFT", container, "TOPLEFT",
-        4 + ((i - 1) % COLS) * SLOT_W,
-        -(HEADER + 4) - math.floor((i - 1) / COLS) * (SLOT_H + 2))
+    holder.place = nil
+    PlaceSlot(holder, i)
     holder:Hide()
 
     local btn = CreateFrame("Button", nil, holder, "SecureActionButtonTemplate")

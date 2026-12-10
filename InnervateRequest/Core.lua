@@ -41,6 +41,7 @@ local state = {
     innTarget = nil,     -- target of my in-flight Innervate cast
     lastOwnCast = 0,     -- when I last saw my own Innervate cast
     combatStart = nil,   -- when the current fight started (nil out of combat)
+    users = {},          -- [key] = time: group members known to run this addon
 }
 ns.state = state
 
@@ -437,6 +438,10 @@ local function OnAddonMessage(prefix, msg, _, sender)
     if #log > 8 then table.remove(log, 1) end
     local senderKey, myKey = ns.Key(sender), MyKey()
     if not senderKey or not myKey or senderKey == myKey then return end
+    -- Anyone who sends us one of these messages runs the addon.
+    local newUser = state.users[senderKey] == nil
+    state.users[senderKey] = GetTime()
+    if newUser and ns.RefreshIncoming then ns.RefreshIncoming() end
 
     local kind, a, b = msg:match("^(%u+):([^:]*):?(.*)$")
     if kind == "CAST" then
@@ -460,12 +465,19 @@ local function OnAddonMessage(prefix, msg, _, sender)
     elseif kind == "GIVE" then
         if a:lower() == myKey then OnInnervateReceived(senderKey, ns.Display(sender)) end
     elseif kind == "VER" then
+        -- Answer a newcomer's hello so they learn we run the addon too
+        -- ("r" marks a reply, which is never answered, so this can't loop).
+        if b ~= "r" then Send("VER:" .. ns.VERSION .. ":r") end
         if not state.versionWarned and VersionNumber(a) > VersionNumber(ns.VERSION) then
             state.versionWarned = true
             ns.Print(("A newer version (%s) is in use in your group."):format(a))
         end
     end
     if ns.Refresh then ns.Refresh() end
+end
+
+function ns.IsAddonUser(key)
+    return key ~= nil and state.users[key] ~= nil
 end
 
 -- The game can hide my own spell casts during combat, so a cast may go unseen.
@@ -583,7 +595,9 @@ function ns.Debug()
         if Clean(UnitExists(unit)) ~= true then return end
         local _, c = UnitClass(unit)
         local name = Clean(GetUnitName(unit, true))
-        P(("%s: [%s] key=[%s] class=%s"):format(unit, tostring(name), tostring(ns.Key(name)), tostring(Clean(c))))
+        local key = ns.Key(name)
+        P(("%s: [%s] key=[%s] class=%s addon=%s"):format(unit, tostring(name), tostring(key), tostring(Clean(c)),
+            ns.IsAddonUser(key) and "yes" or "not seen"))
     end
     if IsInRaid() then
         for i = 1, GetNumGroupMembers() do show("raid" .. i) end

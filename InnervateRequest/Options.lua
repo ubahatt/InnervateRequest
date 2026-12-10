@@ -156,7 +156,7 @@ local function BuildPanel()
     Checkbox("Lock frame position", "locked", ns.ApplyFramePrefs)
     Checkbox("Hide when not in a group", "hideSolo")
     Checkbox("Show dead and offline druids", "showUnavailable")
-    Checkbox("During combat, list my whole group in the request popup (druids)", "combatGrid",
+    Checkbox("During combat, list group members who use this addon in the request popup (druids)", "combatGrid",
         function() if ns.RefreshIncoming then ns.RefreshIncoming() end end)
 
     -- Show the druid request popup so it can be moved (not saved between sessions)
@@ -325,7 +325,7 @@ local HELP = {
     "  |cffffffffskin modern|classic|r",
     "  |cffffffffgrow up|down|r  (which way the druid list grows)",
     "  |cffffffffunavailable on|off|r  (show dead / offline druids)",
-    "  |cffffffffcombatlist on|off|r  (druids: list the whole group in the request popup during combat)",
+    "  |cffffffffcombatlist on|off|r  (druids: list addon users in the request popup during combat)",
     "  |cffffffffmessage <text>|r  ({name} = you, {druid} = the druid)",
     "  |cffffffffsound ask|receive|innervate on|off|test|r",
     "  |cffffffffsound ask|receive|innervate id <n>|r / |cfffffffffile <n>|r  (custom sound ID)",
@@ -383,7 +383,7 @@ local function Handler(input)
     elseif cmd == "combatlist" then
         db.combatGrid = Bool(rest:lower())
         if ns.RefreshIncoming then ns.RefreshIncoming() end
-        ns.Print("Combat list " .. (db.combatGrid and "on: during combat the request popup lists your whole group, and requests light up." or "off: requests that arrive during combat show when the fight ends."))
+        ns.Print("Combat list " .. (db.combatGrid and "on: during combat the request popup lists group members who use this addon, and requests light up." or "off: requests that arrive during combat show when the fight ends."))
     elseif cmd == "unavailable" then
         db.showUnavailable = Bool(rest:lower())
         ns.Print("Dead and offline druids " .. (db.showUnavailable and "shown." or "hidden."))
