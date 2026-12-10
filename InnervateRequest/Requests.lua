@@ -6,10 +6,16 @@ local ADDON, ns = ...
 -- When someone with this addon asks you for an Innervate, their name lights
 -- up here with a button that casts Innervate on exactly that person.
 --
--- Casting on a specific player needs "secure" buttons, and the game does not
--- let addons change those during combat. So every group member gets a
--- permanent slot whose button is pointed at their unit while out of combat;
--- during combat we only show or hide the slots, which is allowed.
+-- Casting on a specific player needs "secure" buttons, and during combat the
+-- game won't let addons change them at all: not their target, and not whether
+-- they (or the popup holding them) are shown. So:
+--   * out of combat, each group member's slot is pointed at their unit, and only
+--     slots with a request are shown;
+--   * when combat starts (the last moment changes are allowed), the popup opens
+--     with every group member's slot, dimmed ("combat list", on by default);
+--   * during combat, a request only changes how a slot looks (lit up), which is
+--     allowed;
+--   * when combat ends, the popup goes back to showing requests only.
 ------------------------------------------------------------------------
 local COLS, SLOT_W, SLOT_H, MAX_SLOTS, HEADER = 3, 98, 24, 40, 22
 local EXPIRE = 90
@@ -21,6 +27,7 @@ local slots = {}
 local pending = {}                    -- [key] = { name, t }
 local built, needAssign = false, false
 local moving = false                  -- popup shown on demand so it can be dragged
+local inCombat = false                -- between PLAYER_REGEN_DISABLED and _ENABLED
 
 local function IsDruid()
     local _, class = UnitClass("player")
@@ -42,6 +49,19 @@ end
 ------------------------------------------------------------------------
 -- Show / hide (safe in combat)
 ------------------------------------------------------------------------
+-- Lit = someone asked; dim = shown only because of the combat list.
+local function SetSlotLook(s, lit)
+    if s.lit == lit then return end
+    s.lit = lit
+    s.glow:SetShown(lit); s.edge:SetShown(lit)
+    if lit then s.pulse:Play() else s.pulse:Stop() end
+    s.label:SetTextColor(lit and 1 or 0.6, lit and 1 or 0.6, lit and 1 or 0.6)
+end
+
+local function CombatList()
+    return inCombat and ns.db.combatGrid and IsInGroup()
+end
+
 local function RefreshIncoming()
     if not built then return end
     local now = GetTime()
@@ -49,19 +69,26 @@ local function RefreshIncoming()
         if now - r.t > EXPIRE then pending[key] = nil end
     end
 
-    local count = 0
+    -- During combat the game blocks showing or hiding these frames, so only looks change.
+    local locked = InCombatLockdown()
+    local combatList = CombatList()
+    local count, assigned = 0, 0
     for _, s in ipairs(slots) do
-        local show = s.key ~= nil and pending[s.key] ~= nil
-        s.holder:SetShown(show)
-        if show then count = count + 1 end
+        local lit = s.key ~= nil and pending[s.key] ~= nil
+        if lit then count = count + 1 end
+        if s.key then assigned = assigned + 1 end
+        if not locked then s.holder:SetShown(lit or (combatList and s.key ~= nil)) end
+        SetSlotLook(s, lit)
     end
 
     if moving and count == 0 then
         titleText:SetText("Innervate requests - drag to move")
+    elseif count == 0 and combatList then
+        titleText:SetText("Innervate - click to cast")
     else
         titleText:SetText(("Innervate requests (%d)"):format(count))
     end
-    preview:SetShown(moving and count == 0)
+    preview:SetShown(moving and count == 0 and not inCombat)
     local rem = ns.GetCooldown({ isPlayer = true, key = ns.Key(GetUnitName("player", true)) })
     if rem == nil then
         cdText:SetText("")
@@ -70,8 +97,11 @@ local function RefreshIncoming()
     else
         cdText:SetText("Ready"); cdText:SetTextColor(0.30, 0.90, 0.35)
     end
-    container:SetShown(count > 0 or moving)
+    if not locked then
+        container:SetShown(count > 0 or moving or (combatList and assigned > 0))
+    end
 end
+ns.RefreshIncoming = function() RefreshIncoming() end
 
 function ns.AddIncoming(key, name)
     if not built or not IsDruid() then return end
@@ -80,6 +110,9 @@ function ns.AddIncoming(key, name)
     pending[key] = { name = name, t = GetTime() }
     if isNew then ns.AlertIncoming(name) end
     RefreshIncoming()
+    if isNew and InCombatLockdown() and not container:IsShown() then
+        ns.Print("The request list can't open during combat. It will appear when the fight ends.")
+    end
 end
 
 function ns.ClearIncoming()
@@ -151,12 +184,12 @@ local function CreateSlot(i)
     pulse:SetLooping("BOUNCE")
     local alpha = pulse:CreateAnimation("Alpha")
     alpha:SetFromAlpha(0.15); alpha:SetToAlpha(1); alpha:SetDuration(0.6)
-    holder:SetScript("OnShow", function() pulse:Play() end)
-    holder:SetScript("OnHide", function() pulse:Stop() end)
+    glow:Hide()
 
     local edge = btn:CreateTexture(nil, "ARTWORK")
     edge:SetPoint("TOPLEFT"); edge:SetPoint("BOTTOMLEFT"); edge:SetWidth(3)
     edge:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
+    edge:Hide()
 
     local label = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     label:SetPoint("LEFT", 8, 0); label:SetPoint("RIGHT", -4, 0)
@@ -166,7 +199,7 @@ local function CreateSlot(i)
     hl:SetAllPoints()
     hl:SetColorTexture(1, 1, 1, 0.15)
 
-    local slot = { holder = holder, btn = btn, label = label }
+    local slot = { holder = holder, btn = btn, label = label, glow = glow, edge = edge, pulse = pulse, lit = nil }
     btn:SetScript("OnEnter", function(self)
         if not slot.display then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -299,10 +332,19 @@ end
 
 function ns.InitIncoming()
     local ev = CreateFrame("Frame")
+    ev:RegisterEvent("PLAYER_REGEN_DISABLED")
     ev:RegisterEvent("PLAYER_REGEN_ENABLED")
-    ev:SetScript("OnEvent", function()
+    ev:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_REGEN_DISABLED" then
+            -- Combat is starting; this is the last moment the popup can be opened.
+            inCombat = true
+            if built and IsDruid() then RefreshIncoming() end
+            return
+        end
+        inCombat = false
         Build()
         if needAssign then ns.AssignIncomingSlots() end
+        RefreshIncoming()
     end)
     Build()
 end

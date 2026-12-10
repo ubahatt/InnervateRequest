@@ -16,6 +16,7 @@ ns.defaults = {
     showUnavailable = true,
     sortBy = "name",                              -- "name" | "cooldown"
     skin = "modern",                              -- "modern" | "classic"
+    combatGrid = true,                            -- druids: show the whole group in the request popup during combat
     grow = "down",                                -- "down" (top edge stays put) | "up" (bottom edge stays put)
     message = "Innervate please! - {name}",
     soundAsk = true,                              -- sound when I click a druid
@@ -38,6 +39,8 @@ local state = {
     myAsks = {},         -- [druidKey] = time I asked them
     lastReceived = 0,
     innTarget = nil,     -- target of my in-flight Innervate cast
+    lastOwnCast = 0,     -- when I last saw my own Innervate cast
+    combatStart = nil,   -- when the current fight started (nil out of combat)
 }
 ns.state = state
 
@@ -214,9 +217,29 @@ local function Channel()
     if IsInGroup() then return "PARTY" end
 end
 
+-- During boss fights (and similar) the game blocks addons from sending or reading
+-- chat and addon messages. These return true while that lockdown is on.
+function ns.ChatLocked()
+    if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown then
+        local ok, locked = pcall(C_ChatInfo.InChatMessagingLockdown)
+        if ok and Clean(locked) == true then return true end
+    end
+    return false
+end
+
+local function AddonMessagesLocked()
+    if C_ChatInfo and C_ChatInfo.AreOutgoingAddonChatMessagesRestricted then
+        local ok, locked = pcall(C_ChatInfo.AreOutgoingAddonChatMessagesRestricted)
+        if ok and Clean(locked) == true then return true end
+    end
+    return ns.ChatLocked()
+end
+
 local function Send(msg)
     local ch = Channel()
-    if ch then pcall(C_ChatInfo.SendAddonMessage, ns.PREFIX, msg, ch) end
+    if not ch or AddonMessagesLocked() then return false end
+    local ok = pcall(C_ChatInfo.SendAddonMessage, ns.PREFIX, msg, ch)
+    return ok
 end
 
 ------------------------------------------------------------------------
@@ -226,7 +249,7 @@ local function OwnCooldownInfo()
     local start, dur
     if C_Spell and C_Spell.GetSpellCooldown then
         local info = C_Spell.GetSpellCooldown(ns.SPELL_ID)
-        if info then start, dur = info.startTime, info.duration end
+        if info and not ns.IsSecret(info) then start, dur = info.startTime, info.duration end
     elseif GetSpellCooldown then
         start, dur = GetSpellCooldown(ns.SPELL_ID)
     end
@@ -315,6 +338,10 @@ function ns.Request(entry)
         ns.Print(("%s is %s."):format(ns.Display(entry.name), avail == "dead" and "dead" or "offline"))
         return
     end
+    if ns.ChatLocked() then
+        ns.Print("The game is blocking addon chat right now (boss fight). Ask again when the fight ends, or ask in voice.")
+        return
+    end
     local now = GetTime()
     if now - state.lastGlobal < WHISPER_GLOBAL then return end
     if state.lastWhisper[entry.key] and now - state.lastWhisper[entry.key] < WHISPER_PER_DRUID then
@@ -331,7 +358,13 @@ function ns.Request(entry)
     state.lastWhisper[entry.key] = now
     state.requests[entry.key] = { by = me, t = now }
     state.myAsks[entry.key] = now
-    SendChatMessage(msg, "WHISPER", nil, entry.name)
+    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    local ok = pcall(send, msg, "WHISPER", nil, entry.name)
+    if not ok then
+        state.lastWhisper[entry.key], state.requests[entry.key], state.myAsks[entry.key] = nil, nil, nil
+        ns.Print("Couldn't send the whisper to " .. ns.Display(entry.name) .. ". The game may be blocking addon chat right now.")
+        return
+    end
     Send("REQ:" .. entry.key .. ":" .. me)
     ns.Print("Request sent to " .. ns.Display(entry.name) .. ".")
     if ns.db.soundAsk then ns.PlaySlot("ask") end
@@ -372,6 +405,7 @@ local function OnSpellCast(unit, spellID)
     local key = ns.Key(name)
 
     if IsSame(unit, "player") then
+        state.lastOwnCast = GetTime()
         if ns.ClearIncoming then ns.ClearIncoming() end
         local target = state.innTarget
         state.innTarget = nil
@@ -394,12 +428,15 @@ local function OnSpellCast(unit, spellID)
 end
 
 local function OnAddonMessage(prefix, msg, _, sender)
-    if prefix ~= ns.PREFIX or not sender then return end
+    -- During chat lockdown the game hands addons hidden ("secret") values here, and
+    -- comparing one throws an error. CHAT_MSG_ADDON fires for every addon's messages.
+    if ns.IsSecret(prefix) or ns.IsSecret(msg) or ns.IsSecret(sender) then return end
+    if prefix ~= ns.PREFIX or not sender or type(msg) ~= "string" then return end
     local log = state.msgLog
     log[#log + 1] = { t = GetTime(), sender = tostring(sender), text = tostring(msg) }
     if #log > 8 then table.remove(log, 1) end
-    local senderKey = ns.Key(sender)
-    if senderKey == MyKey() then return end
+    local senderKey, myKey = ns.Key(sender), MyKey()
+    if not senderKey or not myKey or senderKey == myKey then return end
 
     local kind, a, b = msg:match("^(%u+):([^:]*):?(.*)$")
     if kind == "CAST" then
@@ -416,18 +453,40 @@ local function OnAddonMessage(prefix, msg, _, sender)
     elseif kind == "REQ" then
         if a ~= "" and b ~= "" then
             state.requests[a] = { by = ns.Display(b), t = GetTime() }
-            if a:lower() == MyKey():lower() and ns.AddIncoming then
+            if a:lower() == myKey and ns.AddIncoming then
                 ns.AddIncoming(senderKey, ns.Display(sender))
             end
         end
     elseif kind == "GIVE" then
-        if a:lower() == MyKey():lower() then OnInnervateReceived(senderKey, ns.Display(sender)) end
+        if a:lower() == myKey then OnInnervateReceived(senderKey, ns.Display(sender)) end
     elseif kind == "VER" then
         if not state.versionWarned and VersionNumber(a) > VersionNumber(ns.VERSION) then
             state.versionWarned = true
             ns.Print(("A newer version (%s) is in use in your group."):format(a))
         end
     end
+    if ns.Refresh then ns.Refresh() end
+end
+
+-- The game can hide my own spell casts during combat, so a cast may go unseen.
+-- When the fight ends, check whether Innervate was used and catch everyone up.
+local function OnCombatEnd()
+    local started = state.combatStart
+    state.combatStart = nil
+    local _, class = UnitClass("player")
+    if class ~= "DRUID" or not started then return end
+    local start, dur = OwnCooldownInfo()
+    if not start or not dur or dur <= 10 or start == 0 then return end
+    if start >= started - 1 and state.lastOwnCast < started then
+        -- Innervate was cast during the fight without us seeing it.
+        state.lastOwnCast = start
+        state.learnedCD = dur
+        local key = MyKey()
+        if key then state.cdEnd[key] = { endTime = start + dur, source = "self" } end
+        if ns.ClearIncoming then ns.ClearIncoming() end
+    end
+    local r = OwnRemaining()
+    if r and r > 0 then Send("CD:" .. math.floor(r)) end
     if ns.Refresh then ns.Refresh() end
 end
 
@@ -468,6 +527,8 @@ events:SetScript("OnEvent", function(_, event, ...)
         events:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
         events:RegisterEvent("CHAT_MSG_ADDON")
         events:RegisterEvent("UNIT_FLAGS")
+        events:RegisterEvent("PLAYER_REGEN_DISABLED")
+        events:RegisterEvent("PLAYER_REGEN_ENABLED")
         events:RegisterUnitEvent("UNIT_AURA", "player")
         events:RegisterUnitEvent("UNIT_SPELLCAST_SENT", "player")
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
@@ -489,6 +550,10 @@ events:SetScript("OnEvent", function(_, event, ...)
         end)
     elseif event == "UNIT_FLAGS" then
         if ns.Refresh then ns.Refresh() end
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        state.combatStart = GetTime()
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        OnCombatEnd()
     else
         OnRosterChange()
     end
