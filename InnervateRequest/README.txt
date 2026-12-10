@@ -70,7 +70,7 @@ Commands
   /innreq sort name|cooldown   Sort druids by name or by time left
   /innreq skin modern|classic  Change the look of the druid list
   /innreq grow up|down         Which way the druid list grows
-  /innreq combatlist on|off    Druids: whole group in the request popup during combat
+  /innreq combatlist on|off    Druids: addon users in the request popup during combat
   /innreq unavailable on|off   Show or hide dead and offline druids
   /innreq message <text>       Set your whisper. {name} = you, {druid} = the
                                druid. With no text, shows the current message.
@@ -101,7 +101,7 @@ Settings panel (/innreq config)
 - Sort druids by: Name / Cooldown
 - Skin: Modern / Classic
 - Window grows: Down (top edge stays put) / Up (bottom edge stays put)
-- During combat, list my whole group in the request popup (druids)
+- During combat, list group members who use this addon in the request popup (druids)
 - Frame scale
 - Whisper message
 - Sounds: for each of the three alerts (I ask a druid, someone asks me,
@@ -136,6 +136,13 @@ still be showing the next time you log in.
 
 Changelog
 ---------
+1.5.3
+- The druid's combat list now shows only group members who use this addon,
+  not the whole group. The addon learns who uses it from the hello each copy
+  sends when the group changes (newcomers get a reply).
+- Slots in the request popup are packed together, with no gaps.
+- /innreq debug shows which group members are known to use the addon.
+
 1.5.2
 - New: choose which way the druid list grows when druids join. Down keeps
   the top edge in place; Up keeps the bottom edge in place (handy if you
