@@ -16,6 +16,7 @@ ns.defaults = {
     showUnavailable = true,
     sortBy = "name",                              -- "name" | "cooldown"
     skin = "modern",                              -- "modern" | "classic"
+    grow = "down",                                -- "down" (top edge stays put) | "up" (bottom edge stays put)
     message = "Innervate please! - {name}",
     soundAsk = true,                              -- sound when I click a druid
     soundReceive = true,                          -- sound when someone asks me (druids)

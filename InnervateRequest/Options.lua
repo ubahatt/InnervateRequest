@@ -200,6 +200,29 @@ local function BuildPanel()
         ns.ApplySkin()
     end)
     widgets[#widgets + 1] = RefreshSkin
+
+    -- Grow direction (same row as Skin)
+    local growLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    growLabel:SetPoint("LEFT", skinBtn, "RIGHT", 24, 0)
+    growLabel:SetText("Window grows")
+    local growBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    growBtn:SetSize(90, 24)
+    growBtn:SetPoint("LEFT", growLabel, "RIGHT", 12, 0)
+    local function RefreshGrow() growBtn:SetText(ns.db.grow == "up" and "Up" or "Down") end
+    growBtn:SetScript("OnClick", function()
+        ns.db.grow = (ns.db.grow == "up") and "down" or "up"
+        RefreshGrow()
+        ns.AnchorForGrowth()
+    end)
+    growBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Window grows")
+        GameTooltip:AddLine("Down: the top edge stays put and new druids are added below.", 1, 1, 1, true)
+        GameTooltip:AddLine("Up: the bottom edge stays put and the window grows upward.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    growBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    widgets[#widgets + 1] = RefreshGrow
     y = y - 40
 
     -- Scale
@@ -298,6 +321,7 @@ local HELP = {
     "  |cffffffffscale <0.5-2>|r",
     "  |cffffffffsort name|cooldown|r",
     "  |cffffffffskin modern|classic|r",
+    "  |cffffffffgrow up|down|r  (which way the druid list grows)",
     "  |cffffffffunavailable on|off|r  (show dead / offline druids)",
     "  |cffffffffmessage <text>|r  ({name} = you, {druid} = the druid)",
     "  |cffffffffsound ask|receive|innervate on|off|test|r",
@@ -346,6 +370,13 @@ local function Handler(input)
             return
         end
         db.skin = rest; ns.ApplySkin(); ns.Print("Skin set to " .. ns.SKIN_NAMES[rest] .. ".")
+    elseif cmd == "grow" then
+        rest = rest:lower()
+        if rest ~= "up" and rest ~= "down" then
+            ns.Print("Usage: /innreq grow up|down  (current: " .. (db.grow or "down") .. ")")
+            return
+        end
+        db.grow = rest; ns.AnchorForGrowth(); ns.Print("Window now grows " .. rest .. ".")
     elseif cmd == "unavailable" then
         db.showUnavailable = Bool(rest:lower())
         ns.Print("Dead and offline druids " .. (db.showUnavailable and "shown." or "hidden."))

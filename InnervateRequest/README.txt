@@ -69,6 +69,7 @@ Commands
   /innreq scale <0.5-2>        Set the druid list's size
   /innreq sort name|cooldown   Sort druids by name or by time left
   /innreq skin modern|classic  Change the look of the druid list
+  /innreq grow up|down         Which way the druid list grows
   /innreq unavailable on|off   Show or hide dead and offline druids
   /innreq message <text>       Set your whisper. {name} = you, {druid} = the
                                druid. With no text, shows the current message.
@@ -98,6 +99,7 @@ Settings panel (/innreq config)
 - Show the request popup so I can move it (druids)
 - Sort druids by: Name / Cooldown
 - Skin: Modern / Classic
+- Window grows: Down (top edge stays put) / Up (bottom edge stays put)
 - Frame scale
 - Whisper message
 - Sounds: for each of the three alerts (I ask a druid, someone asks me,
@@ -132,6 +134,15 @@ still be showing the next time you log in.
 
 Changelog
 ---------
+1.5.2
+- New: choose which way the druid list grows when druids join. Down keeps
+  the top edge in place; Up keeps the bottom edge in place (handy if you
+  put the window near the bottom of your screen). Set it next to Skin in
+  /innreq config, or with /innreq grow up|down.
+- The window is now pinned by that edge instead of its center, so it no
+  longer grows in both directions at once. It stays where you left it.
+- Changing the frame scale keeps the pinned edge in place.
+
 1.5.1
 - New: your own sounds. Drop .ogg files into the addon's Sounds folder as
   ElectricalSpark.ogg or Custom1.ogg to Custom5.ogg, and they appear in every
