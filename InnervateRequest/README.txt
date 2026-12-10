@@ -69,6 +69,8 @@ Commands
   /innreq scale <0.5-2>        Set the druid list's size
   /innreq sort name|cooldown   Sort druids by name or by time left
   /innreq skin modern|classic  Change the look of the druid list
+  /innreq grow up|down         Which way the druid list grows
+  /innreq combatlist on|off    Druids: whole group in the request popup during combat
   /innreq unavailable on|off   Show or hide dead and offline druids
   /innreq message <text>       Set your whisper. {name} = you, {druid} = the
                                druid. With no text, shows the current message.
@@ -98,6 +100,8 @@ Settings panel (/innreq config)
 - Show the request popup so I can move it (druids)
 - Sort druids by: Name / Cooldown
 - Skin: Modern / Classic
+- Window grows: Down (top edge stays put) / Up (bottom edge stays put)
+- During combat, list my whole group in the request popup (druids)
 - Frame scale
 - Whisper message
 - Sounds: for each of the three alerts (I ask a druid, someone asks me,
@@ -132,6 +136,27 @@ still be showing the next time you log in.
 
 Changelog
 ---------
+1.5.2
+- New: choose which way the druid list grows when druids join. Down keeps
+  the top edge in place; Up keeps the bottom edge in place (handy if you
+  put the window near the bottom of your screen). Set it next to Skin in
+  /innreq config, or with /innreq grow up|down.
+- The window is now pinned by that edge instead of its center, so it no
+  longer grows in both directions at once. It stays where you left it.
+- Changing the frame scale keeps the pinned edge in place.
+- Combat fixes:
+  - The druid request popup no longer triggers "Interface action failed
+    because of an AddOn" during combat. The game doesn't let addons show or
+    hide its cast buttons in combat, so when combat starts the popup now
+    opens with your whole group (dimmed) and requests light up. Turn this
+    off with /innreq combatlist off or in /innreq config; then requests that
+    arrive in combat show when the fight ends.
+  - During boss fights the game blocks addon chat. Asking for Innervate then
+    says so instead of pretending the request went out.
+  - No more Lua errors from hidden ("secret") addon messages during lockdown.
+  - If the game hid your own Innervate cast during combat, the addon catches
+    up when combat ends: it clears the request list and shares your cooldown.
+
 1.5.1
 - New: your own sounds. Drop .ogg files into the addon's Sounds folder as
   ElectricalSpark.ogg or Custom1.ogg to Custom5.ogg, and they appear in every

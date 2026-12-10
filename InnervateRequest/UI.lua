@@ -288,12 +288,37 @@ function ns.ApplySkin()
     ns.Refresh()
 end
 
+-- Pin the frame by its top edge (grows down) or bottom edge (grows up), keeping it
+-- where it is on screen, and save that anchor. Called after moving the frame, on load,
+-- and when the grow direction or scale changes.
+local function AnchorForGrowth()
+    if not frame then return end
+    local left, top, bottom = frame:GetLeft(), frame:GetTop(), frame:GetBottom()
+    if not (left and top and bottom) then return end
+    local up = ns.db.grow == "up"
+    local point = up and "BOTTOMLEFT" or "TOPLEFT"
+    local y = up and bottom or top
+    frame:ClearAllPoints()
+    frame:SetPoint(point, UIParent, "BOTTOMLEFT", left, y)
+    ns.db.point, ns.db.relPoint, ns.db.x, ns.db.y = point, "BOTTOMLEFT", left, y
+end
+ns.AnchorForGrowth = AnchorForGrowth
+
 function ns.ApplyFramePrefs()
     if not frame then return end
     local db = ns.db
+    -- Keep the pinned edge in the same screen spot when the scale changes.
+    -- (Only once the frame has been placed: on login the saved spot already uses the saved scale.)
+    local oldScale = frame.appliedScale
+    if oldScale and oldScale ~= db.scale and db.relPoint == "BOTTOMLEFT" then
+        local r = oldScale / db.scale
+        db.x, db.y = db.x * r, db.y * r
+    end
     frame:SetScale(db.scale)
+    frame.appliedScale = db.scale
     frame:ClearAllPoints()
     frame:SetPoint(db.point, UIParent, db.relPoint, db.x, db.y)
+    AnchorForGrowth()
     if frame.lock then frame.lock:SetShown(db.locked) end
     if Skin() ~= currentSkin then ns.ApplySkin() end
 end
@@ -342,8 +367,7 @@ function ns.InitUI()
     end)
     frame:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
-        local point, _, relPoint, x, y = self:GetPoint()
-        ns.db.point, ns.db.relPoint, ns.db.x, ns.db.y = point, relPoint, x, y
+        AnchorForGrowth()
     end)
 
     local elapsed = 0
